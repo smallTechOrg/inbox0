@@ -11,6 +11,11 @@ Hero + "Sign in with Google" button + a short honesty band: what the agent reads
 
 ## Signed-in dashboard (top to bottom)
 
+0. **Write-mode banner** (pinned, always visible): "Labelling ON for categories set
+   to 'Apply labels in Gmail' (e.g. Finance › Invoices → `Finance/Invoices`).
+   Everything else — archiving and all other categories — is DRY RUN: recorded,
+   nothing changed in Gmail."
+
 1. **Header** — product name, user avatar/menu (sign out, disconnect Gmail). If
    `needs_reconnect`: a persistent banner "Reconnect Gmail to continue" with the
    OAuth button — the only error surface for token problems.
@@ -31,7 +36,9 @@ Hero + "Sign in with Google" button + a short honesty band: what the agent reads
    run** button with confirm; undo progress streams into the card. Interrupted
    cards say why in plain English.
 5. **Taxonomy panel** — category chips with per-category rule selector
-   ("Label only" / "Label + archive"), inline rename, add, delete; "Needs review"
+   ("Label only" / "Label + archive"), an **Apply labels in Gmail** toggle (off = dry
+run), inline rename, add, delete; sub-categories render as "Finance › Invoices" with
+their fixed Gmail label shown; "Needs review"
    chip is pinned and highlighted; low-confidence flag explained here. Edits apply
    to the next chunk ("the agent adapts").
 6. **Ledger section** — *Phase 1: labelled stub.* A designed panel with search box

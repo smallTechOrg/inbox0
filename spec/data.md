@@ -19,9 +19,14 @@ overwrites the token and restores `connected`. Disconnect deletes the row.
 `id`, `user_id`, `name`, `description` (guides the classifier), `rule`
 (`label_only` | `label_and_archive`), `gmail_label_id` (nullable, created lazily),
 `is_needs_review` (bool — the reserved "Needs review" category, not deletable),
-`position`, `created_at`.
-Seed defaults per user: Finance, Newsletters, Notifications, Personal, Shopping,
-Travel, Needs review. Rename/merge/delete cascade rules: merge repoints
+`position`, `created_at`, `parent_id` (nullable self-FK — sub-categories, e.g.
+Invoices under Finance), `gmail_label_name` (nullable fixed label override, e.g.
+`Finance/Invoices`; default label is `ZI/<name>`), `auto_apply` (bool, default
+false — the user's "Apply labels in Gmail" promotion; see architecture.md § Gmail
+Write Mode).
+Seed defaults per user: Finance (with sub-category Invoices →
+`Finance/Invoices`), Newsletters, Notifications, Personal, Shopping, Travel, Needs
+review. Migration `0002` adds Invoices for existing users. Rename/merge/delete cascade rules: merge repoints
 `thread_decisions.category_id` and relabels in Gmail via a normal audited run-less
 mutation set that is itself undoable (Phase 2 depth; Phase 1 supports
 rename/add/delete-if-unused and rule edit).
@@ -36,7 +41,7 @@ rename/add/delete-if-unused and rule edit).
 ### thread_decisions  — the per-thread decision index (never-redo + ledger core)
 `id`, `user_id`, `run_id`, `gmail_thread_id` (unique per user), `sender`,
 `subject`, `snippet`, `category_id`, `confidence`, `reason` (one line),
-`needs_review` (bool), `source` (`llm` | `profile`), `undone` (bool),
+`needs_review` (bool), `source` (`llm` | `profile` | `rule`), `undone` (bool),
 `decided_at`.
 Lifecycle: written before mutations; on run undo, `undone=true` and the row no
 longer blocks re-decision (undone threads may be re-triaged by a later run).
@@ -44,7 +49,8 @@ longer blocks re-decision (undone threads may be re-triaged by a later run).
 ### mutations — the audit trail
 `id`, `user_id`, `run_id`, `gmail_thread_id`, `action`
 (`add_label` | `remove_label` | `remove_inbox` | `restore_inbox`),
-`label_name` (nullable), `reason`, `applied_at`, `undone_at` (nullable).
+`label_name` (nullable), `reason`, `simulated` (bool — true = dry-run, Gmail never
+called; undo of a simulated row is also simulated), `applied_at`, `undone_at` (nullable).
 Undo = for each non-undone row of the run, newest first, apply the inverse and set
 `undone_at`. Inverses: add_label↔remove_label, remove_inbox↔restore_inbox.
 

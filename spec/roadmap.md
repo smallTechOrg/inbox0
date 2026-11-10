@@ -24,8 +24,8 @@ run**, and every Gmail mutation is recorded in a full audit trail.
    (labels, decisions) is fully removable.
 3. **Bodies never leave the machine.** No email body is ever sent to any LLM.
    Classification uses sender, subject, headers (List-Unsubscribe, Reply-To), Gmail
-   signals (category tab, thread size, has-user-replied), and the ~90-char Gmail
-   snippet only.
+   signals (category tab, thread size, has-user-replied), attachment filenames + mime
+   types, and the ~90-char Gmail snippet only.
 4. **One coherent surface.** A single dashboard — no screen sprawl.
 5. **Manual trigger only.** No schedules, ever.
 6. **Resumable, never-redo.** A dead run (rate limit, crash) continues exactly where
@@ -106,6 +106,10 @@ Phase 2 — not yet functional" — that is by design, not a bug.
 **Goal:** Chew through the whole backlog chunk-by-chunk toward inbox zero, with
 repeat senders bypassing the LLM, a searchable ledger, deeper per-category rules,
 and full cost dashboards — wiring every Phase 1 stub into a real feature.
+
+**First slice (shipped ahead of the rest):** [finance-invoices-label](capabilities/finance-invoices-label.md)
+— the Invoices sub-category and the real `Finance/Invoices` Gmail label consumed
+read-only by account0. Labels are the only live write; everything else stays dry-run.
 
 **Capabilities:** [backlog-drive](capabilities/backlog-drive.md),
 [sender-profiles](capabilities/sender-profiles.md),

@@ -57,9 +57,31 @@ Observability: LangSmith tracing + structured JSON logs (stdout)
 
 The only fields ever serialized into an LLM prompt: sender address + display name,
 subject, `List-Unsubscribe` presence, `Reply-To`, Gmail category tab, thread message
-count, has-user-replied flag, and the Gmail snippet (~90 chars). The prompt builder
+count, has-user-replied flag, the Gmail snippet (~90 chars), and attachment
+**metadata** — filename + mime type per attachment (≤10, filenames ≤100 chars). The prompt builder
 takes a `ClassifierView` dataclass containing exactly these fields — the body is
 unrepresentable in the type. A unit test asserts no other field can reach a prompt.
+
+Attachment metadata is fetched with a Gmail partial-response request
+(`threads.get format=full` masked by `fields=messages(id,payload(filename,mimeType,parts(...)))`)
+so no body or attachment data is ever transmitted to the backend.
+
+> **Assumed:** a `fields`-masked `format=full` request counts as metadata-only — Gmail
+> strips every `body` member server-side; nothing but filenames and mime types arrive.
+
+## Gmail Write Mode (Phase 2 slice: finance-invoices-label)
+
+The choke point decides per mutation whether it is **live** or **simulated (dry-run)**:
+
+- `add_label` / `remove_label` are live only when the label belongs to a category the
+  user promoted with **Apply labels in Gmail** (`categories.auto_apply=true`).
+- `remove_inbox` / `restore_inbox` (archiving) are always simulated in this slice.
+- Simulated mutations still write their audit row (`mutations.simulated=true`) before
+  "applying", appear in the feed, and are undone without any Gmail call.
+- No delete/trash/spam/filter op exists anywhere.
+
+> **Assumed:** this replaces Phase 1's "every mutation is live": labelling is ON only
+> for promoted categories, everything else is dry-run, per the account0 brief.
 
 ## Test-Isolation Guard
 

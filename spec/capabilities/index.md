@@ -23,3 +23,4 @@ must be deleted.
 | [ledger-search](ledger-search.md) | Searchable per-email decision ledger |
 | [category-rules](category-rules.md) | Merge/delete/reassign categories as undoable runs |
 | [cost-dashboard](cost-dashboard.md) | Per-run cost cards + cumulative totals |
+| [finance-invoices-label](finance-invoices-label.md) | Invoices sub-category + real `Finance/Invoices` Gmail label for account0 (first live write; labels only) |
