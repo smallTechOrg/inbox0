@@ -55,7 +55,7 @@ Undo = for each non-undone row of the run, newest first, apply the inverse and s
 Enables feed replay on reconnect and the run-card drill-down.
 
 ### llm_calls — cost ledger
-`id`, `user_id`, `run_id`, `provider` (`nvidia` | `gemini`), `model`, `tokens_in`,
+`id`, `user_id`, `run_id`, `provider` (`nvidia` | `router0`; rows written before the router0 switch may read `gemini`), `model`, `tokens_in`,
 `tokens_out`, `latency_ms`, `est_cost_usd`, `was_fallback` (bool), `error`
 (nullable), `created_at`. Per-user cumulative totals are aggregates over this table.
 

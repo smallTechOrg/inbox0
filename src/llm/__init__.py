@@ -1,8 +1,9 @@
 """Public surface of the LLM layer.
 
 Import from here: ``from llm import LLMClient, ClassifierView, get_llm_client``.
-NVIDIA NIM is the primary provider; Gemini is the automatic fallback; the input
-type (:class:`ClassifierView`) makes email bodies unrepresentable in a prompt.
+NVIDIA NIM is the primary provider; the router0 gateway is the automatic
+fallback; the input type (:class:`ClassifierView`) makes email bodies
+unrepresentable in a prompt.
 """
 
 from llm.client import (

@@ -16,7 +16,7 @@ spec/roadmap.md Phase-1 slices:
 - ``events.publish_run_event(db, user_id=, run_id=, type=, sentence=,
   detail=)`` (runs-undo-api): persist the run_events row, then emit on the bus.
 - ``llm.get_llm_client().classify_batch(...)`` (llm-provider): one batched
-  call, NVIDIA → Gemini fallback inside, hard timeout, cost accounting.
+  call, NVIDIA → router0 fallback inside, hard timeout, cost accounting.
 """
 
 from __future__ import annotations
@@ -268,7 +268,7 @@ def _update_run(run_id: str, **fields: Any) -> None:
 
 def _classify(views: Sequence[ClassifierView],
               taxonomy: Sequence[TaxonomyEntry]) -> ClassifyOutcome:
-    """One batched LLM call via src/llm (NVIDIA → Gemini fallback + hard timeout
+    """One batched LLM call via src/llm (NVIDIA → router0 fallback + hard timeout
     live in that layer). Adapts BatchClassification → ClassifyOutcome."""
     from llm import get_llm_client
 

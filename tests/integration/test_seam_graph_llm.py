@@ -61,7 +61,7 @@ class TestRealTriageChunk:
         # graph → llm seam: real calls were made and cost-accounted.
         llm_rows = db_session.query(models.LlmCall).filter(models.LlmCall.run_id == run_id).all()
         assert llm_rows, "no llm_calls rows — the graph → llm seam is cut"
-        assert any(r.provider in ("nvidia", "gemini") for r in llm_rows)
+        assert any(r.provider in ("nvidia", "router0") for r in llm_rows)
 
         # The obvious newsletter should be filed to a label_and_archive category
         # — asserted loosely via mutations: at least one remove_inbox occurred

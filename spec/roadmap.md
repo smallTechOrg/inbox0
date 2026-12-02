@@ -44,7 +44,7 @@ run**, and every Gmail mutation is recorded in a full audit trail.
 - [ ] Zero email bodies appear in any LLM request payload (asserted by test).
 - [ ] A run killed mid-chunk resumes without re-deciding any already-decided thread.
 - [ ] An NVIDIA outage mid-run is invisible except as a fallback event in the feed;
-      the run completes on Gemini and returns to NVIDIA when it recovers.
+      the run completes on router0 and returns to NVIDIA when it recovers.
 - [ ] Every mutation appears in the ledger with timestamp, reason, and run ID.
 
 ## Out of Scope
@@ -78,7 +78,7 @@ panels are present as clearly-labelled **NON-FUNCTIONAL — coming in Phase 2** 
 |---|---|---|
 | `db-and-domain` | `src/db/models.py`, `src/db/session.py`, `src/domain/` | — |
 | `auth-gmail` | `src/api/auth.py`, `src/api/session.py`, `src/channels/gmail/` (oauth, client, mutations, normalize), `src/security/crypto.py` | `db-and-domain` |
-| `llm-provider` | `src/llm/` (NVIDIA client, Gemini fallback, timeouts, cost accounting) | — |
+| `llm-provider` | `src/llm/` (NVIDIA client, router0 fallback, timeouts, cost accounting) | — |
 | `taxonomy-api` | `src/api/taxonomy.py`, `src/db/seed.py` | `db-and-domain` |
 | `triage-graph` | `src/graph/` (state, nodes, edges, agent, runner), `src/prompts/classify.md` | `db-and-domain`, `llm-provider` (interfaces only — build against contracts in spec/agent.md, integrate at gate) |
 | `runs-undo-api` | `src/api/runs.py`, `src/api/audit.py`, `src/tools/undo.py`, `src/api/events.py` (SSE), `src/events/` | `db-and-domain` |

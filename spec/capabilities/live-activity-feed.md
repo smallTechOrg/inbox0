@@ -22,7 +22,7 @@ While a run (or undo) executes, the dashboard streams every action as a plain-En
 ## Business Rules
 - One sentence per action, present tense, human-readable ("Filed 'ACME invoice' → Finance — archived").
 - Each decision event carries the reasoning + confidence in `detail_json`, rendered behind an expander.
-- Cost ticker updates per LLM call; fallback events rendered inline ("NVIDIA timed out — switched to Gemini for this batch").
+- Cost ticker updates per LLM call; fallback events rendered inline ("NVIDIA timed out — switched to router0 for this batch").
 - Events are persisted before emission; a page reload mid-run replays the full feed.
 
 ## Success Criteria
