@@ -15,8 +15,8 @@ import pytest
 
 from llm.client import LLMClient
 from llm.providers.base import LLMError, LLMResult
-from llm.providers.gemini import GeminiProvider
 from llm.providers.nvidia import NvidiaProvider
+from llm.providers.router0 import Router0Provider
 
 
 class _StallingCompletions:
@@ -50,10 +50,10 @@ async def test_a_stalled_nvidia_call_is_cut_off_at_the_hard_deadline():
 
 
 @pytest.mark.timeout(10)
-async def test_a_stalled_gemini_call_is_cut_off_at_the_hard_deadline():
-    provider = GeminiProvider(
+async def test_a_stalled_router0_call_is_cut_off_at_the_hard_deadline():
+    provider = Router0Provider(
         api_key="test-key",
-        default_model="gemini-2.5-flash-lite",
+        default_model="claude-haiku-5-5",
         timeout_s=0.2,
         max_retries=1,
         client=_StallingClient(),
@@ -67,11 +67,11 @@ async def test_a_stalled_gemini_call_is_cut_off_at_the_hard_deadline():
 @pytest.mark.timeout(10)
 async def test_a_stalled_primary_fails_over_to_the_fallback():
     class _InstantFallback:
-        name = "gemini"
-        default_model = "gemini-2.5-flash-lite"
+        name = "router0"
+        default_model = "claude-haiku-5-5"
 
         async def call_model(self, prompt, **kwargs):
-            return LLMResult(text="PONG", model=self.default_model, provider="gemini")
+            return LLMResult(text="PONG", model=self.default_model, provider="router0")
 
     client = LLMClient(primary=_stalling_nvidia(0.2), fallback=_InstantFallback())
     started = time.monotonic()
@@ -84,5 +84,5 @@ async def test_a_stalled_primary_fails_over_to_the_fallback():
 def test_missing_api_key_fails_fast_with_the_env_var_name():
     with pytest.raises(LLMError, match="AGENT_NVIDIA_API_KEY"):
         NvidiaProvider(api_key="", base_url="x", default_model="m")
-    with pytest.raises(LLMError, match="AGENT_GEMINI_API_KEY"):
-        GeminiProvider(api_key="", default_model="m")
+    with pytest.raises(LLMError, match="AGENT_ROUTER0_API_KEY"):
+        Router0Provider(api_key="", default_model="m")

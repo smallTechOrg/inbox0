@@ -3,8 +3,8 @@
 Everything in the app talks to :class:`LLMClient`; nothing imports a provider
 directly. Semantics (spec/architecture.md `src/llm/`):
 
-* **Primary NVIDIA NIM, automatic Gemini fallback.** On error, HTTP 429, or
-  timeout the current batch fails over to Gemini; the NEXT batch tries NVIDIA
+* **Primary NVIDIA NIM, automatic router0 fallback.** On error, HTTP 429, or
+  timeout the current batch fails over to the router0 gateway; the NEXT batch tries NVIDIA
   first again (prefer returning to primary — there is no sticky failover state).
 * **Hard per-call timeout** (``AGENT_LLM_TIMEOUT_SECONDS``): a stalled provider
   is impossible by construction (``asyncio.wait_for`` in the provider layer).
@@ -38,8 +38,8 @@ from llm.providers.base import (
     LLMSchemaError,
     estimate_cost_usd,
 )
-from llm.providers.gemini import GeminiProvider
 from llm.providers.nvidia import NvidiaProvider
+from llm.providers.router0 import ROUTER0_BASE_URL, ROUTER0_DEFAULT_MODEL, Router0Provider
 from llm.views import ClassifierView
 
 __all__ = [
@@ -94,29 +94,25 @@ def make_primary_provider(settings: Any | None = None) -> NvidiaProvider:
     )
 
 
-def make_fallback_provider(settings: Any | None = None) -> GeminiProvider | None:
-    """The automatic fallback: Gemini. ``None`` when no key is configured."""
+def make_fallback_provider(settings: Any | None = None) -> Router0Provider | None:
+    """The automatic fallback: the router0 gateway. ``None`` when no key is configured."""
     s = settings or get_settings()
-    api_key = _setting(s, "gemini_api_key", "AGENT_GEMINI_API_KEY")
+    api_key = _setting(s, "router0_api_key", "AGENT_ROUTER0_API_KEY")
     if not api_key:
         return None
-    # Spec names gemini-2.5-flash-lite, but Google has retired 2.x model ids for
-    # new API keys (404 "no longer available to new users", verified live
-    # 2026-08-15). `gemini-flash-lite-latest` is Google's stable alias for the
-    # current flash-lite generation — same tier, same intent.
-    model = _setting(
-        s, "gemini_fallback_model", "AGENT_GEMINI_FALLBACK_MODEL", "gemini-flash-lite-latest"
-    )
-    return GeminiProvider(
+    return Router0Provider(
         api_key=api_key,
-        default_model=model,
+        base_url=_setting(s, "router0_base_url", "AGENT_ROUTER0_BASE_URL", ROUTER0_BASE_URL),
+        default_model=_setting(
+            s, "router0_fallback_model", "AGENT_ROUTER0_FALLBACK_MODEL", ROUTER0_DEFAULT_MODEL
+        ),
         timeout_s=s.llm_timeout_seconds,
         max_retries=min(int(getattr(s, "llm_max_retries", 2) or 2), 2),
     )
 
 
 class LLMClient:
-    """NVIDIA-primary, Gemini-fallback client with per-batch failover."""
+    """NVIDIA-primary, router0-fallback client with per-batch failover."""
 
     def __init__(
         self,
@@ -148,10 +144,10 @@ class LLMClient:
     async def _call_with_failover(
         self, prompt: str, *, model: str | None, **kwargs: Any
     ) -> tuple[LLMResult, FallbackEvent | None]:
-        """One completion: primary first, Gemini on any primary failure.
+        """One completion: primary first, router0 on any primary failure.
 
         Every entry point starts here at the PRIMARY — a batch that fell over to
-        Gemini does not stick; the next batch probes NVIDIA again automatically.
+        router0 does not stick; the next batch probes NVIDIA again automatically.
         """
         log = _log()
         model_id = model or self._default_model

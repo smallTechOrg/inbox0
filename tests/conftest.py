@@ -298,7 +298,7 @@ def session_cookie_for(user_id: str) -> tuple[str, str]:
 def llm_payload_capture(monkeypatch):
     """Capture every outgoing LLM HTTP request body (the privacy tripwire).
 
-    Both the NVIDIA (OpenAI-compatible) and Gemini clients ride on httpx, so
+    Both the NVIDIA and router0 (OpenAI-compatible) clients ride on httpx, so
     wrapping ``httpx.Client.send`` / ``AsyncClient.send`` sees every payload
     that leaves the process. Tests assert the body sentinel never appears —
     and that the capture is non-empty, so a cut seam cannot pass silently.

@@ -24,7 +24,7 @@ Hero + "Sign in with Google" button + a short honesty band: what the agent reads
    archived"), each expandable to show the model's reasoning + confidence;
    progress bar (n/50) and per-category running counts; cost ticker (calls, tokens,
    est. $) that also surfaces fallback events ("NVIDIA timed out — switched to
-   Gemini for this batch"). Reconnect-safe: reload replays the feed via
+   router0 for this batch"). Reconnect-safe: reload replays the feed via
    `?after_seq`.
 4. **Run timeline** — past runs as cards: when, threads, per-category counts, cost,
    status badge (`completed`/`interrupted`/`undone`), and a one-click **Undo this

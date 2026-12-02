@@ -1,8 +1,11 @@
-"""Integration: real NVIDIA NIM and real Gemini, using keys from `.env`.
+"""Integration: real NVIDIA NIM and the real router0 gateway, using keys from `.env`.
 
 No mocks. These calls cost real tokens and prove the batched, schema-validated,
 privacy-bounded classification path that the triage graph depends on — including
-the automatic NVIDIA → Gemini failover with a deliberately broken NVIDIA key.
+the automatic NVIDIA → router0 failover with a deliberately broken NVIDIA key.
+
+Without AGENT_NVIDIA_API_KEY the module skips; without AGENT_ROUTER0_API_KEY the
+failover test skips (an empty router0 key means "no fallback" by design).
 """
 
 from __future__ import annotations
@@ -75,12 +78,15 @@ def _synthetic_views(count: int = 25) -> list[ClassifierView]:
 def settings():
     s = get_settings()
     if not s.has_nvidia_key:
-        pytest.fail("AGENT_NVIDIA_API_KEY is not set in .env — real-key tests cannot run.")
-    if not os.environ.get("AGENT_GEMINI_API_KEY", "").strip() and not str(
-        getattr(s, "gemini_api_key", "") or ""
-    ).strip():
-        pytest.fail("AGENT_GEMINI_API_KEY is not set in .env — fallback tests cannot run.")
+        pytest.skip("AGENT_NVIDIA_API_KEY is not set in .env — real-key tests skipped.")
     return s
+
+
+@pytest.fixture(scope="module")
+def router0_settings(settings):
+    if not os.environ.get("AGENT_ROUTER0_API_KEY", "").strip() and not settings.has_router0_key:
+        pytest.skip("AGENT_ROUTER0_API_KEY is not set in .env — fallback test skipped.")
+    return settings
 
 
 @pytest.fixture(scope="module")
@@ -108,7 +114,7 @@ async def test_batched_classification_of_25_views_against_real_nvidia(live_clien
         assert 0.0 <= result["confidence"] <= 1.0
         assert result["reason"].strip()
 
-    # NVIDIA served it — a healthy primary never touches Gemini
+    # NVIDIA served it — a healthy primary never touches the fallback
     assert batch.fallback_events == []
     assert all(c.provider == "nvidia" for c in batch.calls)
 
@@ -123,10 +129,11 @@ async def test_batched_classification_of_25_views_against_real_nvidia(live_clien
     assert by_id["thread-002"]["category"] == "Personal", "a dinner reply is Personal"
 
 
-# --- fallback: broken NVIDIA key → real Gemini serves the batch ----------
+# --- fallback: broken NVIDIA key → real router0 serves the batch ---------
 
 
-async def test_nvidia_failure_falls_over_to_real_gemini_and_reports_it(settings):
+async def test_nvidia_failure_falls_over_to_real_router0_and_reports_it(router0_settings):
+    settings = router0_settings
     broken_primary = NvidiaProvider(
         api_key="nvapi-deliberately-invalid-key-for-fallback-test",
         base_url=settings.nvidia_base_url,
@@ -145,9 +152,9 @@ async def test_nvidia_failure_falls_over_to_real_gemini_and_reports_it(settings)
     assert batch.missing_ids == []
     assert batch.used_fallback is True
     event = batch.fallback_events[0]
-    assert (event.from_provider, event.to_provider) == ("nvidia", "gemini")
+    assert (event.from_provider, event.to_provider) == ("nvidia", "router0")
     assert event.reason
-    served = [c for c in batch.calls if c.provider == "gemini"]
+    served = [c for c in batch.calls if c.provider == "router0"]
     assert served and all(c.fallback for c in served)
     assert batch.usage.tokens_in > 0 and batch.usage.tokens_out > 0
 

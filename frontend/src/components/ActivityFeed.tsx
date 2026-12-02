@@ -56,7 +56,7 @@ function FeedRow({ ev }: { ev: RunEvent }) {
 /**
  * Live activity feed (spec/ui.md §3): streaming sentences, progress n/limit,
  * per-category running counts, and the cost ticker (calls / tokens / est. $)
- * that also surfaces NVIDIA→Gemini fallback events.
+ * that also surfaces NVIDIA→router0 fallback events.
  */
 export function ActivityFeed({
   feed,

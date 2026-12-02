@@ -20,8 +20,8 @@ On manual trigger, classifies one chunk of up-to-50 (Phase 2: 100) undecided INB
 ## External Calls
 | System | Operation | On Failure |
 |---|---|---|
-| NVIDIA NIM | batched classification | 30s hard timeout / 429 / error → automatic Gemini fallback for the batch; retry NVIDIA next batch |
-| Gemini | fallback classification | run interrupts with plain-English reason; resumable |
+| NVIDIA NIM | batched classification | 30s hard timeout / 429 / error → automatic router0 fallback for the batch; retry NVIDIA next batch |
+| router0 (gateway) | fallback classification (only when `AGENT_ROUTER0_API_KEY` is set) | run interrupts with plain-English reason; resumable |
 | Gmail API | thread list (metadata), label add/remove | reconnect banner or interrupt-with-reason; resumable |
 
 ## Business Rules
@@ -35,6 +35,6 @@ On manual trigger, classifies one chunk of up-to-50 (Phase 2: 100) undecided INB
 ## Success Criteria
 - [ ] A 50-thread chunk on a real inbox completes with every thread labelled per its category's rule, first try.
 - [ ] Killing the process mid-run and re-triggering resumes with zero duplicate decisions and zero duplicate mutations (integration test).
-- [ ] With NVIDIA forced to fail (bad key), the run completes on Gemini and each batch logs a fallback event; with NVIDIA healthy, Gemini is never called.
+- [ ] With NVIDIA forced to fail (bad key), the run completes on router0 and each batch logs a fallback event; with NVIDIA healthy, router0 is never called.
 - [ ] A test asserts the serialized LLM payload contains no body field for a fixture thread whose body holds a sentinel string.
 - [ ] No LLM call can exceed the hard timeout (test with a stalling mock transport at the HTTP layer; classification content tests use the real API).

@@ -145,7 +145,7 @@ def create_app() -> FastAPI:
                 "status": "ok",
                 "version": VERSION,
                 "nvidia_key_present": s.has_nvidia_key,
-                "gemini_key_present": s.has_gemini_key,
+                "router0_key_present": s.has_router0_key,
                 "google_oauth_configured": s.has_google_oauth,
             }
         )
