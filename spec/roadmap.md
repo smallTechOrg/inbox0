@@ -157,3 +157,82 @@ docker compose up -d --build && curl -fsS http://localhost:8001/api/health && pn
 
 **How the user tests it:** follow `docs/deploy.md` verbatim on a clean machine; the
 full Phase 1 journey works inside the container.
+
+> Phase 3's VPS target is superseded by Phase 5 (Cloud Run); its Dockerfile is reused.
+
+---
+
+The next two phases are part of the **GST invoice pack** across account0, inbox0 and Zer0. Master plan (phase
+numbers P12–P16, shared tool/claim/scope names): account0 `spec/roadmap.md` › "GST invoice pack — master cross-repo
+plan". Build branch `feature/gst-invoice-pack-20261206-1345-v0.1`.
+
+**Principle amendments (narrow, binding from Phase 4):** (1) *INBOX only* still governs triage; the read-only invoice
+finder searches all mail incl. Sent for invoice candidates. (3) *Bodies never leave the machine* still holds for every
+LLM; invoice documents (and an HTML receipt rendered to PDF) leave inbox0 **only** to account0, only for candidates,
+only with a Zer0-sanctioned delegation, never stored (architecture.md › Privacy Boundary › Amendment). Out of scope
+"Multi-workspace / Google Workspace admin features" stays, except multiple mailboxes per person.
+
+### Phase 4 — Invoice finder for account0 (cross-repo P13)
+
+**Goal:** sign in via Zer0, connect several mailboxes (tools@, admin@), preview a month's invoice candidates on the
+dashboard, and serve `list_mailboxes` / `find_invoices` / `get_invoice_document` over MCP with Zer0 identity +
+`act`/`scope` checks; all LLM calls via router0.
+
+**Capabilities:** [zer0-signin](capabilities/zer0-signin.md), [multi-mailbox](capabilities/multi-mailbox.md),
+[invoice-finder](capabilities/invoice-finder.md), [mcp-server](capabilities/mcp-server.md).
+
+**Independent slices** (disjoint paths; dependencies marked):
+
+| Slice | Owns | Depends on |
+|---|---|---|
+| `db-0003` | `alembic/versions/0003_mailboxes_invoice_finder.py`, `src/db/models.py` (new/changed models) | — |
+| `zer0-identity` | `src/zer0/` (issuer, tokens, login), `src/api/auth.py` (Zer0 routes + legacy switch), `tests/unit/zer0/`, `tests/fakes/fake_zer0.py` | `db-0003` (users columns) |
+| `mailboxes` | `src/channels/gmail/oauth.py` (per-mailbox connect), `src/channels/gmail/store.py` (many per user), `src/api/mailboxes.py`, `tests/fakes/fake_google_oauth.py` | `db-0003` |
+| `fake-gmail` | `src/channels/gmail/adapter.py` (`FakeGmailAdapter` only), `src/cli.py` (`seed-fake-mailboxes`), `tests/fixtures/fake_gmail/` | `db-0003` (for the seed command) |
+| `finder` | `src/invoices/{finder,tiers,search_query}.py`, `src/prompts/invoice_candidate.md`, `src/api/invoices.py` | `db-0003`, `fake-gmail` (adapter interface) |
+| `documents` | `src/invoices/{documents,render}.py`, `tests/unit/invoices/test_no_persistence.py`, import-lint test | `finder` (candidate table contract only) |
+| `mcp` | `src/mcp/{server,tools}.py`, `tests/integration/mcp/` | `zer0-identity` (verifier interface), `finder`/`documents` (function signatures) |
+| `llm-router0` | `src/llm/` (router0 only, `AGENT_LLM_*`, `routed_provider`, `purpose`), `src/config/settings.py` LLM fields | — |
+| `frontend-p4` | `frontend/src/app/` + `frontend/src/components/` sections 9–11, sign-in button, `tests/e2e/p13/` | API contract (api.md) |
+| `gate-p13` | `scripts/gate-p13.sh`, `tests/integration/p13/test_router0_live.py`, `tests/live/test_invoice_finder_live.py` | contracts only |
+
+**Gate (exact; real router0 key from `.env`, live Gmail untouched):**
+
+```
+./scripts/gate-p13.sh
+```
+= `uv run alembic upgrade head` on a fresh temp SQLite DB → `uv run pytest tests/unit tests/integration -q` (fake
+Zer0 issuer: every contract A + v1.1 case and the sign-in cases; fake Google OAuth: two mailboxes; fake Gmail: the
+finder returns exactly the expected candidates for 2026-11 incl. Sent and an HTML receipt; `get_invoice_document`
+bytes' sha256 = fixture and nothing persisted; refusal cases; payload spy) → `uv run pytest
+tests/integration/p13/test_router0_live.py -q` (one **real** router0 call of the invoice-candidate tier on fixture
+metadata, asserting the JSON verdicts for an obvious invoice and an obvious newsletter) → `pnpm --dir frontend build`
+→ `pnpm --dir frontend exec playwright test tests/e2e/p13` (live server with fake Gmail: Mailboxes shows 2 rows,
+Invoice finder for 2026-11 shows the expected subjects and counts).
+
+**Live check (after the user connects real mailboxes):** `INBOX0_LIVE_FINDER=1 INBOX0_LIVE_USER=<your email> uv run
+pytest tests/live/test_invoice_finder_live.py -q` — runs `find_invoices` for last month on the real mailboxes
+(read-only), asserts every connected mailbox reports `searched=true` without error and ≥ 1 candidate overall, and
+prints the per-mailbox counts; it fetches no document.
+
+**How the user tests it:** run inbox0 with `AGENT_ZER0_*` pointing at a local Zer0 (or leave them unset to use the
+legacy Google sign-in) → open http://localhost:3000 → Sign in → **Mailboxes** → **Connect another mailbox (for
+invoices)** → pick tools@smalltech.in, consent → repeat for admin@smalltech.in → **Invoice finder** → November 2026 →
+**Find invoices**: per-mailbox counts and a table incl. sent sales invoices. **Invoice access log** stays empty until
+account0 collects (cross-repo P14).
+
+### Phase 5 — Hosted on Cloud Run with Postgres (cross-repo P15)
+
+**Goal:** inbox0 at https://inbox0.smalltech.in on Cloud Run + Cloud SQL, signed in via production Zer0, MCP
+registered in Zer0. Slices: `postgres` (`AGENT_DATABASE_URL`, psycopg dep, `scripts/sqlite_to_postgres.py`, tests
+on Postgres via `AGENT_TEST_DATABASE_URL`), `deploy` (`Dockerfile` with Pango, `deploy/deploy.sh`,
+`.github/workflows/{ci,deploy}.yml`, `deploy/start.sh`), infra (`product_inbox0.tf` etc., owned by the account0
+master plan's `infra` slice).
+
+**Gate:** `./scripts/gate-p15.sh` = `uv run alembic upgrade head` against a fresh local Postgres database
+(`AGENT_TEST_DATABASE_URL`) → `uv run pytest tests/unit tests/integration -q` on Postgres → `docker build .` → after
+deploy `./scripts/smoke-hosted.sh https://inbox0.smalltech.in` (`/api/health` ok with `db=postgresql`, `POST /mcp`
+without bearer → 401, `/auth/zer0/login` → 302 to the production Zer0).
+
+**How the user tests it:** open https://inbox0.smalltech.in → Sign in with Google → connect tools@ and admin@ →
+Invoice finder for last month shows candidates; then account0's Collect month (account0 roadmap P15).

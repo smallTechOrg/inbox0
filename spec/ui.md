@@ -51,6 +51,26 @@ their fixed Gmail label shown; "Needs review"
 8. **Sender profiles** — *Phase 1: labelled stub.* Phase 2: list of learned
    profiles ("GitHub → Notifications, 41 hits"), delete/add.
 
+## Phase 4 additions (cross-repo P13) — still one dashboard
+
+- **Signed-out state**: the "Sign in with Google" button goes via Zer0 when configured (same look; small caption
+  "One Google sign-in for all smallTech agents"). The honesty band gains: "If you allow account0 (in Zer0), inbox0
+  passes invoice PDFs from your connected mailboxes to account0 on request — never stored here, never read by
+  inbox0's AI."
+- **Header**: tenant name next to the avatar when signed in via Zer0.
+- **9. Mailboxes section** (anchor `#mailboxes`, placed after the command strip): one row per mailbox — address,
+  purpose chip ("Triage + invoices" for primary, "Invoices (read-only)"), status (`connected` green /
+  "Reconnect" button), connected/last used; **Disconnect** with confirm. Buttons **Connect another mailbox (for
+  invoices)** and, when none exists, **Connect Gmail for cleaning** (primary). Empty state: "No mailbox connected.
+  Connect the mailboxes that receive vendor bills or send your sales invoices."
+- **10. Invoice finder section**: month picker (default last month) + **Find invoices** → per-mailbox counts
+  ("tools@… 23 candidates · admin@… 9 · sai@… needs reconnect") and a table (date, mailbox, In/Out hint from
+  sent/received, from/to, subject, attachments or "email body", tier). Metadata only; no download buttons. Caption:
+  "account0 collects these when you click Collect month there."
+- **11. Invoice access log**: last 50 `document_fetches` — time, "account0 for <you>", mailbox, subject, file name,
+  size, outcome. Empty state: "account0 has not fetched any invoice yet."
+- The write-mode banner is unchanged (the finder never writes to Gmail).
+
 ## Stub convention (binding)
 
 Every non-functional surface carries the same visual badge component ("Coming in

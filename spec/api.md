@@ -44,3 +44,22 @@ traceback). All routes are per-session-user scoped.
 | `GET /api/costs` | Per-run cost cards + cumulative totals. |
 | `GET /api/profiles` / `POST /api/profiles` / `DELETE /api/profiles/{id}` | Sender profiles. |
 | `GET /api/progress` | Inbox-zero progress: remaining undecided INBOX threads vs total. |
+
+## Phase 4 — Zer0 sign-in, mailboxes, invoice finder, MCP (cross-repo P13)
+
+| Method Path | Does |
+|---|---|
+| `GET /auth/zer0/login` | Redirect to Zer0's `authorization_endpoint` (state, nonce, PKCE S256, `scope=openid email profile`, `tenant` when `AGENT_ZER0_TENANT` is set). 404 `zer0_disabled` when `AGENT_ZER0_ISSUER` is unset. |
+| `GET /auth/zer0/callback` | Verify state, exchange code (client_secret_basic), verify ID token, upsert user, set session, redirect `/`. Errors → a page (400/502), never a traceback. |
+| `GET /auth/google/login`, `/auth/google/callback` | Unchanged when Zer0 is off; with Zer0 on only if `AGENT_LEGACY_LOGIN=true` (else 404). |
+| `GET /api/me` | Adds `zer0: {tenant, sub, roles}` (null in legacy mode) and `mailboxes` (as below); `gmail` status = the primary mailbox. |
+| `GET /api/mailboxes` | `[{id, address, purpose, status, connected_at, last_used_at}]` |
+| `GET /api/mailboxes/connect?purpose=invoices\|primary&login_hint=` | Redirect to Google consent (per-mailbox; scopes per multi-mailbox.md). |
+| `GET /api/mailboxes/oauth/callback` | Exchange code, read the address, upsert the mailbox, redirect `/#mailboxes`. `{code:"mailbox_email_missing"}` / `{code:"oauth_failed"}` shown as a toast. |
+| `POST /api/mailboxes/{id}/disconnect` | Revoke + delete. 409 `primary_in_use` while a run is active on it. |
+| `GET /api/invoices/find?month=YYYY-MM&page_token=` | Dashboard preview of `find_invoices` (metadata only; `caller=dashboard`). |
+| `GET /api/invoices/fetch-log?limit=50` | Recent `document_fetches` rows (who/when/mailbox/subject/filename/size/outcome). |
+| `POST /mcp` | MCP server ([mcp-server](capabilities/mcp-server.md)); `GET /mcp` → 405. Not under the session cookie: bearer + `X-Zer0-Identity`. |
+
+`GET /api/health` adds `zer0_issuer_configured`, `mcp_callers` (names with a token set), `llm` (`router0`, model,
+key present) and `db` (`sqlite` / `postgresql`).

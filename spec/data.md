@@ -77,8 +77,47 @@ Auto-created after 3 consistent high-confidence decisions for a sender.
 `top_senders_json` (top 10: address + count), `category_tab_counts_json`,
 `created_at`.
 
+## Phase 4 additions (cross-repo P13) — migration `0003_mailboxes_invoice_finder`
+
+### users (changed)
+Adds `zer0_tenant` (nullable), `zer0_sub` (nullable); unique (`zer0_tenant`, `zer0_sub`). Rows from before Zer0
+sign-in keep nulls until linked ([zer0-signin](capabilities/zer0-signin.md)).
+
+### gmail_accounts (changed — one row per connected mailbox)
+Drops the unique constraint on `user_id`; adds unique (`user_id`, `google_email`), `purpose` (`primary` |
+`invoices`), `scopes` (space-separated granted scopes), `last_used_at` (nullable). At most one `primary` per user
+(partial unique index). Migration: every existing row becomes `purpose=primary`. Disconnect deletes the row and its
+`invoice_candidates`.
+
+### invoice_find_runs (metadata only)
+`id`, `user_id`, `month` (`YYYY-MM`), `window_from`, `window_to`, `caller` (`zer0` | `account0` | `dashboard`),
+`act_sub` (nullable), `mailboxes_json` (per-mailbox stats), `candidates` (count), `llm_calls`, `created_at`.
+
+### invoice_candidates (metadata only; expires 24 h after creation)
+`id`, `user_id`, `find_run_id`, `mailbox`, `message_id`, `thread_id`, `email_date`, `from_addr`, `to_addrs`,
+`subject`, `direction_hint` (`sent` | `received`), `tier` (`rule` | `profile` | `llm` | `unscreened`),
+`attachments_json` ([{`attachment_id` (MIME part id), `filename`, `mime`, `size`}]), `body_candidate` (bool),
+`created_at`. Unique (`find_run_id`, `mailbox`, `message_id`). Rows older than 7 days are deleted on startup and daily.
+This is the allowlist `get_invoice_document` checks.
+
+### document_fetches (audit; never bytes)
+`id`, `user_id`, `mailbox`, `message_id`, `part` (attachment part id or `body`), `caller`, `act_sub`, `mime`,
+`size_bytes`, `sha256`, `outcome` (`ok` | `refused` | `error`), `reason` (nullable), `fetched_at`.
+
+### llm_calls (changed)
+Adds `purpose` (`triage` | `invoice_finder`, default `triage`) and `routed_provider` (nullable); `run_id` nullable
+for finder calls; `provider` = `router0` from Phase 4.
+
+> **Assumed:** candidate metadata (sender, subject, filenames) is the same class of data inbox0 already stores for
+> triage, so keeping it 7 days for audit is within the privacy rule; bytes and bodies are never stored.
+
+## Phase 5 (cross-repo P15)
+Same schema on PostgreSQL 17 (Cloud SQL); Alembic migrations `0001`–`0003` run unchanged on Postgres.
+
 ## Relationships
 
 users 1—1 gmail_accounts; users 1—N categories/runs/thread_decisions/mutations/
 run_events/llm_calls/sender_profiles/inbox_snapshots; runs 1—N thread_decisions,
 mutations, run_events, llm_calls; categories 1—N thread_decisions, sender_profiles.
+Phase 4: users 1—N gmail_accounts (was 1—1), invoice_find_runs, document_fetches; invoice_find_runs 1—N
+invoice_candidates.

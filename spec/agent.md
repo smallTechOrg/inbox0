@@ -83,3 +83,21 @@ agent = g.compile()
 
 `src/graph/runner.py` exposes `run_triage(user_id, run_id)`; the API starts it as a
 FastAPI background task and streams its events over SSE.
+
+## Invoice finder (Phase 4 / cross-repo P13) — AI-native lens
+
+| Opportunity | Decision |
+|---|---|
+| Is this thread an invoice candidate? | **Routing + resource-aware optimisation** (agentic-ai.md #2, #16): rule tier → sender-history tier → ONE batched metadata-only LLM call per ≤ 25 leftover threads (≤ 8 per find) → `unscreened`. Not a LangGraph graph: a find is a synchronous request with a bounded loop, no resumability need (account0 re-calls), so plain functions in `src/invoices/finder.py`. |
+| Read the invoice itself (amounts, In/Out) | **Not inbox0's job** — account0 extracts with its own model. inbox0's AI never sees bodies or bytes (privacy boundary). |
+| Answer "which invoices did we get?" in Slack | **MCP / tool use** (#10, #5): Zer0's model calls `find_invoices`; inbox0 adds no model to that path. |
+| Agent-to-agent with account0 | **A2A** (#15) via MCP with Zer0-sanctioned delegation (`act`, scope); **guardrails** (#18): candidate allowlist, delegated-only tool, import-lint isolation of `documents.py` from `src/llm/`. |
+
+### Invoice candidate tier (LLM call contract)
+- Prompt `src/prompts/invoice_candidate.md` + up to 25 `ClassifierView`s (the same privacy-bounded type, plus
+  `direction_hint`). Output strict JSON list `{thread_id, kind: invoice|receipt|proforma|quote|statement|other,
+  confidence}`; `invoice`/`receipt` with confidence ≥ 0.5 → candidate (`tier=llm`); unparseable → treat that batch
+  as `unscreened`, never a crash.
+- Provider: router0 (`AGENT_LLM_MODEL`, default `claude-haiku-5-5`), hard timeout; logged to `llm_calls` with
+  `purpose=invoice_finder`; a router0 failure degrades the tier to `unscreened` (account0 still filters).
+- The payload-spy test of Phase 1 is extended to this call.

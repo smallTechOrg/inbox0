@@ -69,6 +69,92 @@ so no body or attachment data is ever transmitted to the backend.
 > **Assumed:** a `fields`-masked `format=full` request counts as metadata-only — Gmail
 > strips every `body` member server-side; nothing but filenames and mime types arrive.
 
+### Amendment (Phase 4 / cross-repo P13): invoice documents for account0 — narrow exception
+
+The LLM rule above is **unchanged**: no inbox0 LLM prompt ever contains a body, attachment bytes or a rendering.
+The "never fetched" rule gets exactly one exception, [invoice-finder](capabilities/invoice-finder.md):
+
+1. **Only invoice candidates** — a (mailbox, message, part) that a `find_invoices` call for the same person returned
+   in the last 24 h (`invoice_candidates` row).
+2. **Only on account0's request** — MCP `get_invoice_document` with account0's bearer token and an `X-Zer0-Identity`
+   carrying `act.sub = account0` and scope `inbox0:invoices.read`, issued by Zer0 only when a tenant admin enabled the
+   agent link and the person has roles on both agents.
+3. **Streamed, never persisted** — bytes live in process memory for the duration of that one request
+   (`src/invoices/documents.py` returns a `bytes` object straight into the MCP response; no DB column, file, cache or
+   log line holds them; a scan test asserts this). Only size and SHA-256 are recorded in `document_fetches`.
+4. **HTML receipts** — when the candidate has no attachment, the body is fetched and rendered to PDF in memory for
+   that request only (remote resources blocked), under the same rules 1–3.
+5. **Code-path isolation** — `src/invoices/documents.py` is the only module that may call
+   `attachments.get` or read a body; it does not import `src/llm/`, and an import-lint test enforces both.
+
+## Invoice finder, MCP and Zer0 (Phase 4 / P13)
+
+```
+account0 ──Bearer AGENT_MCP_TOKEN_ACCOUNT0 + X-Zer0-Identity(aud inbox0, act account0, scope)──┐
+Zer0 (Slack) ──Bearer AGENT_MCP_TOKEN_ZER0 + X-Zer0-Identity(aud inbox0)──────────────────────┤
+                                                                                                ▼
+                                       POST /mcp  (src/mcp/)  →  identity gate (src/zer0/)
+                                                     │
+                     find_invoices ──► src/invoices/finder.py ──► Gmail (all connected mailboxes, metadata)
+                                                     │                 └─► router0 (metadata-only tier)
+                     get_invoice_document ─► src/invoices/documents.py ─► Gmail attachment / body → PDF (memory)
+```
+- `src/zer0/`: `issuer.py` (discovery + JWKS cache), `tokens.py` (verify A + v1.1), `login.py` (`/auth/zer0/*`).
+- `src/mcp/`: `server.py` (JSON-RPC transport as tools0 `spec/mcp.md`), `tools.py` (the three tools).
+- `src/invoices/`: `finder.py`, `tiers.py` (rule/profile reuse from the finance-invoices-label code + LLM tier),
+  `documents.py`, `render.py` (HTML → PDF), `search_query.py`.
+- `src/channels/gmail/`: `oauth.py` gains per-mailbox connect (purpose, PKCE, state); `adapter.py` gains
+  `FakeGmailAdapter` (reads `AGENT_GMAIL_FAKE_DIR/<mailbox>/*.json` + attachment files) used only when
+  `AGENT_GMAIL_FAKE_DIR` is set; refused at startup when `AGENT_PUBLIC_URL` is https. Fake format (shared with
+  account0's P14 gate fixtures): `<dir>/<mailbox>/<message_id>.json` = `{thread_id, labels, date (RFC 3339), from,
+  to, subject, snippet, html?, text?, attachments: [{part_id, filename, mime, file}]}` with `file` relative to
+  `<dir>/<mailbox>/`. `uv run python -m src.cli seed-fake-mailboxes --tenant <slug> --sub <zer0 sub> --email <addr>`
+  creates the user and one `invoices` mailbox per sub-directory (refused unless `AGENT_GMAIL_FAKE_DIR` is set).
+- `src/prompts/invoice_candidate.md`: the metadata-tier prompt (agent.md › Invoice candidate tier).
+
+## LLM (Phase 4 / P13 change)
+
+All inbox0 LLM calls go to **router0** only: `AGENT_LLM_BASE_URL` (default `https://api.router0.smalltech.in/v1`),
+`AGENT_LLM_API_KEY` (an `r0-sk-…` token), `AGENT_LLM_MODEL` (default `claude-haiku-5-5`). router0 does the provider
+failover that the NVIDIA-primary/router0-fallback client did; the direct NVIDIA path is removed. The old
+`AGENT_ROUTER0_API_KEY` / `AGENT_ROUTER0_BASE_URL` / `AGENT_ROUTER0_FALLBACK_MODEL` are still read as fallbacks for
+one release. `llm_calls.provider` = `router0` with the routed provider from `X-Router0-Provider` in a new
+`routed_provider` column. Hard timeout (`AGENT_LLM_TIMEOUT_SECONDS`) unchanged.
+> **Assumed:** the user's "all AI calls via router0" decision supersedes the NVIDIA-primary design and the roadmap
+> success criterion about an NVIDIA outage; `CLAUDE.md`'s LLM hard rule needs the same update (not a spec file).
+
+## Deployment (Phase 5 / cross-repo P15)
+
+- Database: PostgreSQL 17 on Cloud SQL `ai-agent-db` (database `inbox0`, user `inbox0_app`) via `AGENT_DATABASE_URL`
+  (`postgresql+psycopg://…`, Secret Manager `inbox0-database-url`); local dev: local Postgres
+  (`postgresql+psycopg://localhost/inbox0`). SQLite is dropped; Alembic migrations run on Postgres (the schema already
+  uses only Postgres-compatible types); `scripts/sqlite_to_postgres.py` copies an existing `data/agent.db` once.
+- No bucket: inbox0 stores no documents.
+- Cloud Run service `inbox0` (us-central1, `inbox0.smalltech.in`, no run.app URL), one container: Next.js standalone
+  on `$PORT` 8080 proxying `/api/**`, `/auth/**`, `/mcp` to uvicorn on `127.0.0.1:8001`; runtime SA `inbox0-run`;
+  CPU always allocated, `max-instances=1` (in-process run/event bus), timeout 900 s. `Dockerfile` (Phase 3's if built, else
+  new) with Pango for WeasyPrint; `deploy/deploy.sh` + `.github/workflows/deploy.yml` like sales0.
+- Secrets: `inbox0-database-url`, `inbox0-llm-api-key`, `inbox0-zer0-client-secret`, `inbox0-google-client-secret`,
+  `inbox0-secret-key` (`AGENT_SECRET_KEY`), `inbox0-mcp-token-zer0`, `inbox0-mcp-token-account0` (also readable by
+  `account0-run`). Terraform: infra repo `product_inbox0.tf`, `platform_sql.tf`, `platform_runtime_accounts.tf`.
+- Phase 3's VPS/docker-compose target is superseded by Cloud Run; its Dockerfile is reused.
+
+## New settings (Phase 4–5)
+
+| Env | Default | Meaning |
+|---|---|---|
+| `AGENT_PUBLIC_URL` | `http://localhost:3000` | dashboard base for links and redirect URIs |
+| `AGENT_ZER0_ISSUER`, `AGENT_ZER0_CLIENT_ID` (`inbox0`), `AGENT_ZER0_CLIENT_SECRET`, `AGENT_ZER0_TENANT` | unset = legacy Google sign-in | [zer0-signin](capabilities/zer0-signin.md) |
+| `AGENT_ZER0_TENANTS` | empty = any | tenants allowed on MCP |
+| `AGENT_LEGACY_LOGIN` | `false` | break-glass Google sign-in when Zer0 is on |
+| `AGENT_MCP_TOKEN_ZER0`, `AGENT_MCP_TOKEN_ACCOUNT0` | empty = that caller cannot call | [mcp-server](capabilities/mcp-server.md) |
+| `AGENT_GOOGLE_MAILBOX_REDIRECT_URI` | `<AGENT_PUBLIC_URL>/api/mailboxes/oauth/callback` | per-mailbox consent |
+| `AGENT_GMAIL_FAKE_DIR` | unset | tests/gates only |
+| `AGENT_LLM_BASE_URL`, `AGENT_LLM_API_KEY`, `AGENT_LLM_MODEL` | router0, —, `claude-haiku-5-5` | LLM |
+| `AGENT_DATABASE_URL` | `sqlite:///./data/agent.db` until Phase 5, then required (Postgres) | DB |
+> **Assumed:** inbox0 keeps its existing `AGENT_` settings prefix (pydantic-settings `env_prefix`), so the
+> cross-agent names `<AGENT>_LLM_BASE_URL` etc. are `AGENT_LLM_BASE_URL` here.
+
 ## Gmail Write Mode (Phase 2 slice: finance-invoices-label)
 
 The choke point decides per mutation whether it is **live** or **simulated (dry-run)**:
@@ -96,6 +182,8 @@ test user, never the live account's mutations.
 Every table carries `user_id`; every query filters by the session's user; Gmail
 tokens, runs, decisions, taxonomy, profiles, and costs are all per-user. There is no
 cross-user code path.
+From Phase 4 a user is (Zer0 tenant, Zer0 `sub`); MCP calls resolve the user from the verified identity, never from
+arguments, so a call can only reach the asking person's own mailboxes.
 
 ## Stack
 
