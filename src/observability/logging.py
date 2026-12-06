@@ -191,6 +191,10 @@ def configure_logging(log_level: str | None = None, *, force: bool = False) -> N
     level = getattr(logging, level_name, logging.INFO)
 
     logging.basicConfig(format="%(message)s", stream=sys.stdout, level=level, force=True)
+    # httpx/httpcore log every request URL at INFO. URLs can carry secrets (Stripe hosted-receipt
+    # tokens, Gmail/OAuth query strings), so those loggers only speak at WARNING and above.
+    for noisy in ("httpx", "httpcore", "urllib3", "googleapiclient.discovery_cache"):
+        logging.getLogger(noisy).setLevel(max(level, logging.WARNING))
 
     structlog.configure(
         processors=[

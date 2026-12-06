@@ -269,3 +269,14 @@ def test_suite_default_fetcher_never_touches_the_network(_no_hosted_link_network
     assert hosted_link.FETCHER is _no_hosted_link_network
     assert hosted_link.fetch_hosted_pdf(_figma_html()) is None
     assert _no_hosted_link_network.calls == [TRACK]
+
+
+def test_http_client_loggers_never_log_urls_at_info():
+    """httpx logs full request URLs (Stripe receipt tokens) at INFO; logging setup must mute it."""
+    import logging
+
+    from observability.logging import configure_logging
+
+    configure_logging("INFO", force=True)
+    for name in ("httpx", "httpcore"):
+        assert not logging.getLogger(name).isEnabledFor(logging.INFO)
