@@ -247,6 +247,22 @@ def test_missing_file_is_an_error_outcome(found, db_session, monkeypatch, tmp_pa
     assert _fetch_rows(db_session)[-1].outcome == "error"
 
 
+def test_unexpected_failure_still_writes_an_error_row(found, db_session, monkeypatch):
+    import invoices.documents as documents
+    from invoices.documents import DocumentFetchError
+
+    def boom(*_a, **_k):
+        raise KeyError("internal detail")
+
+    monkeypatch.setattr(documents, "_read_attachment", boom)
+    with pytest.raises(DocumentFetchError) as exc:
+        _get(db_session, mailbox=TOOLS, message_id="t-001-cloudnine-invoice", attachment_id="2")
+    assert str(exc.value) == "The document could not be fetched (KeyError)"
+    row = _fetch_rows(db_session)[-1]
+    assert row.outcome == "error" and row.reason == "The document could not be fetched (KeyError)"
+    assert "internal detail" not in row.reason
+
+
 # ---------------------------------------------------------------------------
 # Real-Gmail branch (scripted googleapiclient service; no network)
 # ---------------------------------------------------------------------------

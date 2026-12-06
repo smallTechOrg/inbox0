@@ -310,6 +310,23 @@ MAILBOX_SCOPES: dict[str, list[str]] = {
     "invoices": ["openid", "email", GMAIL_READONLY_SCOPE],
 }
 
+#: The Gmail scope(s) a purpose needs in what Google ACTUALLY granted (granular
+#: consent lets the person untick Gmail access). Any one of the set suffices.
+REQUIRED_GRANTED_SCOPES: dict[str, frozenset[str]] = {
+    "primary": frozenset({GMAIL_MODIFY_SCOPE}),
+    "invoices": frozenset({GMAIL_READONLY_SCOPE, GMAIL_MODIFY_SCOPE}),
+}
+
+
+def grant_serves(purpose: str, granted: Sequence[str]) -> bool:
+    """True when the granted scopes include the Gmail access ``purpose`` needs.
+
+    An empty ``granted`` (Google's token response carried no ``scope``) is
+    unverified and never serves.
+    """
+    needed = REQUIRED_GRANTED_SCOPES.get(purpose)
+    return bool(needed) and bool(needed.intersection(granted or ()))
+
 
 def pkce_pair() -> tuple[str, str]:
     """Return ``(code_verifier, code_challenge)`` for PKCE S256 (RFC 7636)."""
@@ -466,7 +483,9 @@ class MailboxOAuthClient:
         access_token = str(payload.get("access_token") or "")
         if not refresh_token or not access_token:
             raise OAuthExchangeError("Google did not return an offline refresh token")
-        granted = str(payload.get("scope") or "").split() or list(requested_scopes)
+        # What Google actually granted — never the requested list: with granular
+        # consent the two differ, and a missing ``scope`` means "unverified" ([]).
+        granted = str(payload.get("scope") or "").split()
 
         email = self.fetch_email(access_token) or _id_token_email(
             str(payload.get("id_token") or "")

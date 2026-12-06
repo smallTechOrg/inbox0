@@ -420,3 +420,94 @@ def test_connect_without_google_config_is_422(auth_client, monkeypatch):
     )
     assert response.status_code == 422
     envelope_error(response, "validation_error")
+
+
+# --- granted scopes (granular consent) -------------------------------------
+
+MODIFY = "https://www.googleapis.com/auth/gmail.modify"
+READONLY = "https://www.googleapis.com/auth/gmail.readonly"
+PRIMARY_ADDR = "alice@example.com"
+
+
+def _decrypted(db_session, address):
+    from channels.gmail.store import get_user_mailbox
+    from security.crypto import TokenCipher
+
+    db_session.expire_all()
+    account = get_user_mailbox(db_session, ALICE, address)
+    return None if account is None else TokenCipher().decrypt(account.refresh_token_encrypted)
+
+
+def test_granular_consent_without_gmail_scope_is_oauth_failed(auth_client, google, db_session):
+    url = _start(auth_client, "invoices")
+    code, state = google.consent(url, email=TOOLS, granted=["openid", "email"])
+    response = _callback(auth_client, code, state)
+    assert response.headers["location"] == "/?mailbox_error=oauth_failed#mailboxes"
+    assert len(google.revoked) == 1  # the useless grant is handed back
+    assert TOOLS not in {r["address"] for r in _list(auth_client)}
+    assert _decrypted(db_session, TOOLS) is None
+
+
+def test_primary_request_without_modify_is_oauth_failed(auth_client, google, db_session):
+    url = _start(auth_client, "primary")
+    code, state = google.consent(url, email=ADMIN, granted=["openid", "email", READONLY])
+    response = _callback(auth_client, code, state)
+    assert response.headers["location"] == "/?mailbox_error=oauth_failed#mailboxes"
+    assert len(google.revoked) == 1
+    assert ADMIN not in {r["address"] for r in _list(auth_client)}
+
+
+def test_invoices_grant_may_carry_modify(auth_client, google, db_session):
+    url = _start(auth_client, "invoices")
+    code, state = google.consent(url, email=TOOLS, granted=["openid", "email", MODIFY])
+    assert _callback(auth_client, code, state).headers["location"] == "/#mailboxes"
+    assert {r["address"]: r["purpose"] for r in _list(auth_client)}[TOOLS] == "invoices"
+
+
+def test_missing_scope_field_is_oauth_failed(auth_client, google, db_session):
+    google.omit_scope = True
+    response = connect(auth_client, google, TOOLS)
+    assert response.headers["location"] == "/?mailbox_error=oauth_failed#mailboxes"
+    assert len(google.revoked) == 1
+    assert TOOLS not in {r["address"] for r in _list(auth_client)}
+
+
+def test_connect_hinting_the_primary_asks_for_primary_scopes(auth_client, google):
+    url = _start(auth_client, "invoices", login_hint=PRIMARY_ADDR.upper())
+    assert parse_qs(urlparse(url).query)["scope"] == [f"openid email {MODIFY}"]
+
+
+def test_primary_reconnected_via_invoices_flow_keeps_its_modify_token(auth_client, google, db_session):
+    # A real primary grant first (gmail.modify).
+    connect(auth_client, google, PRIMARY_ADDR, purpose="primary")
+    primary_token = google.refresh_token_for(PRIMARY_ADDR)
+    assert _decrypted(db_session, PRIMARY_ADDR) == primary_token
+
+    # Then the person picks the primary address at Google in an invoices (readonly) flow.
+    url = _start(auth_client, "invoices")
+    code, state = google.consent(url, email=PRIMARY_ADDR)
+    response = _callback(auth_client, code, state)
+    assert response.headers["location"] == "/#mailboxes"  # the mailbox already serves invoices
+    assert _decrypted(db_session, PRIMARY_ADDR) == primary_token  # gmail.modify token kept
+    assert len(google.revoked) == 1 and google.revoked[0] != primary_token  # the readonly grant is revoked
+
+    from channels.gmail.store import get_user_mailbox
+
+    account = get_user_mailbox(db_session, ALICE, PRIMARY_ADDR)
+    assert account.purpose == "primary" and MODIFY in account.scopes.split()
+    assert account.status == "connected"
+
+
+def test_store_never_replaces_a_primary_token_with_a_readonly_grant(db_session, seeded_user):
+    from channels.gmail import store
+    from security.crypto import TokenCipher
+
+    account = store.get_user_mailbox(db_session, ALICE, PRIMARY_ADDR)
+    before = "test-modify-refresh"
+    account.refresh_token_encrypted = TokenCipher().encrypt(before)
+    account.scopes = f"openid email {MODIFY}"
+    db_session.commit()
+    store.upsert_mailbox(db_session, user_id=ALICE, address=PRIMARY_ADDR, refresh_token="test-readonly-refresh",
+                         purpose="invoices", scopes=f"openid email {READONLY}")
+    db_session.commit()
+    assert _decrypted(db_session, PRIMARY_ADDR) == before

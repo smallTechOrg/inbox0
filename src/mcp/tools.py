@@ -1,0 +1,304 @@
+"""The three inbox0 MCP tools (spec/capabilities/mcp-server.md › Tools).
+
+Each tool is a thin wrapper over an existing service:
+
+* ``list_mailboxes``       → :func:`channels.gmail.store.list_user_mailboxes`
+* ``find_invoices``        → :func:`invoices.finder.find_invoices` (metadata only)
+* ``get_invoice_document`` → :func:`invoices.documents.get_invoice_document` (delegated-only: account0)
+
+The person is ALWAYS the inbox0 user resolved from the verified ``X-Zer0-Identity`` (``zer0_tenant``,
+``zer0_sub``) — never from arguments — so a call can only reach the asking person's own mailboxes. Who may call
+which tool (roles, ``act``, ``scope``) is decided in ``mcp.server`` before :meth:`Tool.run` is reached.
+
+Every tool is read-only (``readOnlyHint: true``); nothing here changes anything in Gmail.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:  # pragma: no cover
+    from sqlalchemy.orm import Session
+
+    from db.models import User
+
+#: The delegated scope every inbox0 tool needs (zer0 spec/identity.md › C.4).
+SCOPE_INVOICES_READ = "inbox0:invoices.read"
+
+#: ``data_base64`` cap (mcp-server.md › Business Rules): 20 MiB encoded.
+MAX_ENCODED_BYTES = 20 * 1024 * 1024
+
+
+class ToolError(Exception):
+    """Bad arguments / a tool-level failure: becomes an ``isError: true`` result with ``reason``."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+@dataclass(frozen=True)
+class CallContext:
+    """Who is asking, after the server's identity gate."""
+
+    user: "User | None"  # None = no inbox0 user for (tenant, sub)
+    caller: str  # bearer caller: zer0 | account0
+    act_sub: str | None
+
+
+@dataclass(frozen=True)
+class Tool:
+    name: str
+    description: str
+    input_schema: dict[str, Any]
+    run: Callable[["Session", CallContext, dict[str, Any]], dict[str, Any]]
+    #: Refused without ``act`` (mcp-server.md: get_invoice_document is account0-only).
+    delegated_only: bool = False
+    scope: str = SCOPE_INVOICES_READ
+
+
+# ---------------------------------------------------------------------------- helpers
+def public_url() -> str:
+    from config.settings import get_settings
+
+    return get_settings().public_url.rstrip("/")
+
+
+def sign_in_message() -> str:
+    return f"Sign in to inbox0 at {public_url()} and connect your mailboxes"
+
+
+def _iso(value: datetime | None) -> str | None:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.isoformat()
+
+
+def _opt_str(args: dict[str, Any], key: str) -> str | None:
+    value = args.get(key)
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ToolError(f"{key} must be a string")
+    return value.strip() or None
+
+
+def _opt_int(args: dict[str, Any], key: str) -> int | None:
+    value = args.get(key)
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ToolError(f"{key} must be a whole number of days (0–31)")
+    return value
+
+
+# ---------------------------------------------------------------------------- list_mailboxes
+def _list_mailboxes(db: "Session", ctx: CallContext, args: dict[str, Any]) -> dict[str, Any]:
+    from channels.gmail.store import list_user_mailboxes
+
+    url = f"{public_url()}/#mailboxes"
+    if ctx.user is None:
+        return {"mailboxes": [], "url": url, "message": sign_in_message()}
+    rows = list_user_mailboxes(db, ctx.user.id)
+    out: dict[str, Any] = {
+        "mailboxes": [
+            {
+                "address": row.google_email,
+                "purpose": row.purpose,
+                "status": row.status,
+                "connected_at": _iso(row.connected_at),
+                "last_used_at": _iso(row.last_used_at),
+            }
+            for row in rows
+        ],
+        "url": url,
+    }
+    if not rows:
+        out["message"] = sign_in_message()
+    return out
+
+
+# ---------------------------------------------------------------------------- find_invoices
+def _find_invoices(db: "Session", ctx: CallContext, args: dict[str, Any]) -> dict[str, Any]:
+    from channels.gmail.store import list_user_mailboxes
+    from invoices.finder import FinderInputError, find_invoices
+
+    month = args.get("month")
+    if not isinstance(month, str) or not month.strip():
+        raise ToolError("month is required (YYYY-MM)")
+    month = month.strip()
+    kwargs: dict[str, Any] = {}
+    for key in ("days_before", "days_after"):
+        value = _opt_int(args, key)
+        if value is not None:
+            kwargs[key] = value
+    tz = _opt_str(args, "timezone")
+    if tz is not None:
+        kwargs["timezone"] = tz
+    mailboxes = args.get("mailboxes")
+    if mailboxes is not None:
+        if not isinstance(mailboxes, list) or not all(isinstance(m, str) and m.strip() for m in mailboxes):
+            raise ToolError("mailboxes must be a list of mailbox addresses")
+        kwargs["mailboxes"] = mailboxes or None
+    page_token = _opt_str(args, "page_token")
+
+    if ctx.user is None:
+        return {
+            "find_id": None,
+            "month": month,
+            "window": None,
+            "mailboxes": [],
+            "candidates": [],
+            "next_page_token": None,
+            "url": f"{public_url()}/#invoices",
+            "message": sign_in_message(),
+        }
+    try:
+        result = find_invoices(
+            db,
+            ctx.user.id,
+            month=month,
+            page_token=page_token,
+            caller=ctx.caller,
+            act_sub=ctx.act_sub,
+            **kwargs,
+        )
+    except FinderInputError as exc:
+        raise ToolError(exc.reason) from None
+    if not page_token and not list_user_mailboxes(db, ctx.user.id):
+        result["message"] = sign_in_message()
+    return result
+
+
+# ---------------------------------------------------------------------------- get_invoice_document
+def document_args(args: dict[str, Any]) -> dict[str, Any]:
+    """Type-check ``get_invoice_document`` arguments (the exactly-one rule is the service's)."""
+    out: dict[str, Any] = {}
+    for key in ("mailbox", "message_id"):
+        value = args.get(key)
+        if not isinstance(value, str) or not value.strip():
+            raise ToolError("mailbox and message_id are required")
+        out[key] = value.strip()
+    attachment_id = args.get("attachment_id")
+    if attachment_id is not None and not isinstance(attachment_id, str):
+        raise ToolError("attachment_id must be a string (the attachment_id from find_invoices)")
+    out["attachment_id"] = (attachment_id or "").strip() or None
+    body = args.get("body", False)
+    if body is None:
+        body = False
+    if not isinstance(body, bool):
+        raise ToolError("body must be true or false")
+    out["body"] = body
+    return out
+
+
+def audit_refusal(db: "Session", ctx: CallContext, args: dict[str, Any], reason: str) -> None:
+    """A ``document_fetches`` row (outcome ``refused``) for an MCP-level refusal of a known person."""
+    from db.models import DocumentFetch
+
+    if ctx.user is None:
+        return
+    raw = args if isinstance(args, dict) else {}
+    attachment_id = raw.get("attachment_id")
+    part = str(attachment_id) if attachment_id not in (None, "") else ("body" if raw.get("body") is True else "")
+    db.add(
+        DocumentFetch(
+            user_id=ctx.user.id,
+            mailbox=str(raw.get("mailbox") or "")[:320],
+            message_id=str(raw.get("message_id") or "")[:64],
+            part=part[:64],
+            caller=ctx.caller[:16],
+            act_sub=ctx.act_sub,
+            outcome="refused",
+            reason=reason,
+        )
+    )
+    db.commit()
+
+
+def _get_invoice_document(db: "Session", ctx: CallContext, args: dict[str, Any]) -> dict[str, Any]:
+    from invoices.documents import DocumentRefused, get_invoice_document
+
+    if ctx.user is None:
+        raise ToolError(sign_in_message())
+    try:
+        clean = document_args(args)
+    except ToolError as exc:
+        audit_refusal(db, ctx, args, exc.reason)
+        raise
+    try:
+        result = get_invoice_document(db, ctx.user.id, caller=ctx.caller, act_sub=ctx.act_sub, **clean)
+    except DocumentRefused as exc:  # the service already wrote its document_fetches row
+        raise ToolError(exc.reason) from None
+    if len(result.get("data_base64") or "") > MAX_ENCODED_BYTES:
+        raise ToolError("The document is larger than 15 MB")
+    return result
+
+
+# ---------------------------------------------------------------------------- registry
+TOOLS: list[Tool] = [
+    Tool(
+        name="list_mailboxes",
+        description=(
+            "List the asking person's mailboxes connected to inbox0 (address, purpose primary/invoices, status, "
+            "connected_at, last_used_at) and the dashboard link to connect more."
+        ),
+        input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+        run=_list_mailboxes,
+    ),
+    Tool(
+        name="find_invoices",
+        description=(
+            "Find the asking person's invoice and receipt emails for one month across their connected mailboxes "
+            "(metadata only: sender, subject, date, attachment names; never bodies or file contents). The search "
+            "window is the month widened by days_before/days_after. Results are paged: pass next_page_token back "
+            "as page_token."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "month": {"type": "string", "pattern": r"^\d{4}-\d{2}$", "description": "YYYY-MM"},
+                "days_before": {"type": "integer", "minimum": 0, "maximum": 31, "default": 5},
+                "days_after": {"type": "integer", "minimum": 0, "maximum": 31, "default": 15},
+                "timezone": {"type": "string", "default": "Asia/Kolkata", "description": "IANA time zone"},
+                "mailboxes": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Mailbox addresses to search (default: all connected)",
+                },
+                "page_token": {"type": "string", "description": "next_page_token from a previous call"},
+            },
+            "required": ["month"],
+            "additionalProperties": False,
+        },
+        run=_find_invoices,
+    ),
+    Tool(
+        name="get_invoice_document",
+        description=(
+            "Return one invoice document (PDF or image, base64) of a candidate from a find_invoices call in the "
+            "last 24 hours: give mailbox, message_id and exactly one of attachment_id or body=true (an email-body "
+            "receipt rendered to PDF). Only account0, acting for the person, may call this."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "mailbox": {"type": "string"},
+                "message_id": {"type": "string"},
+                "attachment_id": {"type": "string", "description": "attachment_id from find_invoices"},
+                "body": {"type": "boolean", "description": "true = render the email-body receipt to PDF"},
+            },
+            "required": ["mailbox", "message_id"],
+            "additionalProperties": False,
+        },
+        run=_get_invoice_document,
+        delegated_only=True,
+    ),
+]
+
+BY_NAME: dict[str, Tool] = {t.name: t for t in TOOLS}

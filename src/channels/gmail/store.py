@@ -37,6 +37,7 @@ if TYPE_CHECKING:  # pragma: no cover
 PURPOSE_PRIMARY = "primary"
 PURPOSE_INVOICES = "invoices"
 VALID_PURPOSES = frozenset({PURPOSE_PRIMARY, PURPOSE_INVOICES})
+_GMAIL_MODIFY = "https://www.googleapis.com/auth/gmail.modify"  # the primary (triage) scope
 STATUS_CONNECTED = "connected"
 STATUS_NEEDS_RECONNECT = "needs_reconnect"
 
@@ -308,6 +309,9 @@ def upsert_mailbox(
     * An existing ``primary`` is never downgraded to ``invoices``.
     * At most one primary per user: asking for ``primary`` while another
       mailbox already is primary keeps that one and stores this as ``invoices``.
+    * A primary's token is never replaced by a grant without gmail.modify
+      (triage would break): the row is returned unchanged and the caller
+      revokes the new token.
     """
     from db.models import GmailAccount
 
@@ -326,6 +330,8 @@ def upsert_mailbox(
         purpose = PURPOSE_INVOICES
     if account is not None and account.purpose == PURPOSE_PRIMARY:
         purpose = PURPOSE_PRIMARY  # never downgrade
+        if _GMAIL_MODIFY not in (scopes or "").split():
+            return account  # keep the gmail.modify token; never narrow the primary
 
     if account is None:
         account = GmailAccount(

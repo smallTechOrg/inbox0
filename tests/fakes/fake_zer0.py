@@ -437,6 +437,8 @@ def configure_env(monkeypatch: pytest.MonkeyPatch, fake: FakeZer0, **extra: str)
     monkeypatch.setenv("AGENT_ZER0_ISSUER", fake.issuer)
     monkeypatch.setenv("AGENT_ZER0_CLIENT_ID", CLIENT_ID)
     monkeypatch.setenv("AGENT_ZER0_CLIENT_SECRET", CLIENT_SECRET)
+    # Hermetic: a developer's .env allowlist must not leak into tests (env beats .env).
+    extra.setdefault("AGENT_ZER0_TENANTS", "")
     for key, value in extra.items():
         monkeypatch.setenv(key, value)
     reset_settings()

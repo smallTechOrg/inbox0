@@ -21,6 +21,7 @@ prefixes — no environment setup is needed on a Homebrew mac.
 from __future__ import annotations
 
 import html as html_lib
+import logging
 import os
 import sys
 from typing import Mapping
@@ -39,6 +40,24 @@ class BlockedFetch(ValueError):
 
 
 _WEASY = None
+
+#: Loggers that would echo body fragments (invalid CSS values, blocked URLs with their tokens,
+#: font/glyph detail) to the app's stdout log. Silenced permanently: a rendering never logs.
+_SILENCED_LOGGERS = ("weasyprint", "weasyprint.progress", "fontTools", "fontTools.subset")
+
+
+def _silence_renderer_logs() -> None:
+    """Idempotent; re-applied per render because a later ``dictConfig`` can re-enable loggers."""
+    for name in _SILENCED_LOGGERS:
+        logger = logging.getLogger(name)
+        logger.setLevel(logging.CRITICAL + 10)
+        logger.propagate = False
+        logger.disabled = True
+        if not any(isinstance(h, logging.NullHandler) for h in logger.handlers):
+            logger.addHandler(logging.NullHandler())
+
+
+_silence_renderer_logs()
 
 
 def _lib_dirs() -> list[str]:
@@ -105,7 +124,7 @@ def _make_fetcher(weasyprint, inline_images: Mapping[str, tuple[str, bytes]]):
                     mime, data = images[key]
                     return URLFetcherResponse(url, body=data, headers={"Content-Type": mime})
             self.blocked.append(str(url)[:200])
-            raise BlockedFetch(f"blocked resource {str(url)[:200]}")
+            raise BlockedFetch("blocked a non-cid resource")  # never the URL: it may carry a token
 
     return CidOnlyFetcher()
 
@@ -145,6 +164,7 @@ def render_email_pdf(
     if not (html and html.strip()) and not (text and text.strip()):
         raise RenderError("the message has no text/html or text/plain body")
     weasyprint = _weasyprint()
+    _silence_renderer_logs()
     if html and html.strip():
         content = html
     else:

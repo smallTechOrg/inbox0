@@ -64,6 +64,23 @@ def _reset_settings_singleton():
             setattr(m, attr, None)
 
 
+@pytest.fixture(autouse=True)
+def _hermetic_zer0_env(request, monkeypatch):
+    """Zer0 sign-in/identity settings from a developer's ``.env`` never reach hermetic tests.
+
+    Settings read ``.env``; a process env var (even empty) wins over it. Tests that
+    want Zer0 on set it themselves (``fake_zer0`` / ``configure_env``). Live tests
+    under ``tests/live`` keep the real configuration.
+    """
+    if "tests/live" in str(request.node.path).replace("\\", "/"):
+        yield
+        return
+    for key in ("AGENT_ZER0_ISSUER", "AGENT_ZER0_TENANT", "AGENT_ZER0_TENANTS"):
+        monkeypatch.setenv(key, "")
+    monkeypatch.setenv("AGENT_LEGACY_LOGIN", "false")
+    yield
+
+
 # --------------------------------------------------------------------------
 # Layer 3: isolated database
 # --------------------------------------------------------------------------

@@ -78,22 +78,28 @@ class FakeGoogleOAuth:
     failing_refresh_tokens: set[str] = field(default_factory=set)
     fail_exchange: bool = False
     revoke_fails: bool = False
+    #: True → the token response carries no ``scope`` field (granted scopes unverifiable)
+    omit_scope: bool = False
     requests_seen: list[tuple[str, str]] = field(default_factory=list)
 
     # --- test controls ---------------------------------------------------
-    def consent(self, authorization_url: str, *, email: str | None) -> tuple[str, str]:
+    def consent(
+        self, authorization_url: str, *, email: str | None, granted: list[str] | None = None
+    ) -> tuple[str, str]:
         """Simulate the person consenting at Google as ``email``.
 
         Parses the consent URL the app produced, remembers its PKCE challenge,
         and returns ``(code, state)`` — what Google appends to the redirect.
-        ``email=None`` simulates Google returning no address.
+        ``email=None`` simulates Google returning no address. ``granted``
+        simulates granular consent: the scopes the person actually ticked
+        (default: everything requested).
         """
         query = parse_qs(urlparse(authorization_url).query)
         assert query.get("code_challenge_method") == ["S256"], "PKCE S256 required"
         code = "test-code-" + secrets.token_urlsafe(12)
         self.codes[code] = _PendingCode(
             email=email,
-            scopes=query["scope"][0].split(),
+            scopes=list(granted) if granted is not None else query["scope"][0].split(),
             code_challenge=query["code_challenge"][0],
             redirect_uri=query["redirect_uri"][0],
         )
@@ -177,13 +183,16 @@ class FakeGoogleOAuth:
             else:
                 self.refresh_tokens[refresh] = ""
             self.access_tokens[access] = pending.email
-            return 200, {
+            body = {
                 "access_token": access,
                 "refresh_token": refresh,
                 "expires_in": 3599,
                 "token_type": "Bearer",
                 "scope": " ".join(pending.scopes),
             }
+            if self.omit_scope:
+                del body["scope"]
+            return 200, body
         if grant == "refresh_token":
             token = form.get("refresh_token", "")
             if (

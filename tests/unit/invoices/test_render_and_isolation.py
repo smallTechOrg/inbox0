@@ -173,3 +173,43 @@ def test_legacy_body_reader_has_no_caller():
                     and node.func.attr == "fetch_thread_body"):
                 callers.append(f"{path}:{node.lineno}")
     assert callers == []
+
+
+def test_render_never_logs_body_fragments_or_blocked_urls(caplog, capsys):
+    """WeasyPrint logs invalid CSS values and blocked URLs; none of that may reach a log or stdout."""
+    import logging
+
+    # Mirror the app's routing (stdlib root → stdout at DEBUG) without rebinding the global config.
+    root = logging.getLogger()
+    sink = io.StringIO()
+    handler = logging.StreamHandler(sink)
+    stdout_handler = logging.StreamHandler()  # stderr of this test (capsys)
+    old_level = root.level
+    root.addHandler(handler)
+    root.addHandler(stdout_handler)
+    root.setLevel(logging.DEBUG)
+    caplog.set_level(logging.DEBUG)
+    from invoices.render import BlockedFetch, render_email_pdf
+
+    html = ('<p><span style="color: secretvalue123">Paid</span></p>'
+            '<img src="https://tracker.example/u?token=SECRET42">')
+    try:
+        pdf = render_email_pdf(html=html, text=None, headers=HEADERS)
+    finally:
+        root.removeHandler(handler)
+        root.removeHandler(stdout_handler)
+        root.setLevel(old_level)
+    assert pdf.startswith(b"%PDF")
+    out = capsys.readouterr()
+    for needle in ("secretvalue123", "SECRET42", "tracker.example"):
+        for record in caplog.records:
+            assert needle not in record.getMessage(), record.name
+        assert needle not in caplog.text
+        assert needle not in out.out
+        assert needle not in out.err
+        assert needle not in sink.getvalue()
+    fetchers: list = []
+    render_email_pdf(html=html, text=None, headers=HEADERS, fetcher_out=fetchers)
+    with pytest.raises(BlockedFetch) as blocked:
+        fetchers[0].fetch("https://tracker.example/u?token=SECRET42")
+    assert "SECRET42" not in str(blocked.value) and "tracker.example" not in str(blocked.value)

@@ -23,9 +23,10 @@ def _env(monkeypatch):
     monkeypatch.setenv("AGENT_PUBLIC_URL", "http://localhost:3000")
     monkeypatch.setenv("AGENT_GOOGLE_CLIENT_ID", "test-google-client.apps.googleusercontent.com")
     monkeypatch.setenv("AGENT_GOOGLE_CLIENT_SECRET", "test-google-secret")
-    monkeypatch.delenv("AGENT_ZER0_ISSUER", raising=False)
-    monkeypatch.delenv("AGENT_ZER0_TENANT", raising=False)
-    monkeypatch.delenv("AGENT_LEGACY_LOGIN", raising=False)
+    # Set (not delete): an unset var would fall through to a developer's .env.
+    monkeypatch.setenv("AGENT_ZER0_ISSUER", "")
+    monkeypatch.setenv("AGENT_ZER0_TENANT", "")
+    monkeypatch.setenv("AGENT_LEGACY_LOGIN", "false")
     from config.settings import reset_settings
 
     reset_settings()

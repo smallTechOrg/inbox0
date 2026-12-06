@@ -17,8 +17,18 @@ Callback outcomes are redirects to RELATIVE paths (so the Next proxy at
 
 * success → ``/#mailboxes``
 * no email from Google → ``/?mailbox_error=mailbox_email_missing#mailboxes``
-* anything else (bad/used/expired state, declined consent, exchange failure)
-  → ``/?mailbox_error=oauth_failed#mailboxes``
+* anything else (bad/used/expired state, declined consent, exchange failure,
+  a grant WITHOUT the purpose's Gmail scope — granular consent, or a token
+  response with no ``scope`` at all) → ``/?mailbox_error=oauth_failed#mailboxes``
+  (the useless grant is revoked; no row is written)
+
+Granted scopes, not requested ones, decide. A primary mailbox's gmail.modify
+token is never replaced by a narrower grant: ``connect`` upgrades a request whose
+``login_hint`` names the existing primary to primary scopes, and if the person
+still picks the primary address in an invoices flow, the new read-only grant is
+revoked and the primary keeps its token (redirect ``/#mailboxes`` — that mailbox
+already serves invoices). A ``primary`` request while ANOTHER mailbox is primary
+is stored as ``invoices`` (one primary per user; see ``upsert_mailbox``).
 
 Google is reached only through :func:`get_mailbox_oauth`; tests override that
 dependency with a client whose HTTP session is the fake Google server.
@@ -39,10 +49,12 @@ from api._common import NOT_FOUND, VALIDATION_ERROR, error_body, iso, ok
 from api.session import optional_user_id, require_user_id
 from channels.gmail import store as mailbox_store
 from channels.gmail.oauth import (
+    GMAIL_MODIFY_SCOPE,
     MAILBOX_SCOPES,
     MailboxOAuthClient,
     OAuthConfigError,
     OAuthExchangeError,
+    grant_serves,
     pkce_pair,
 )
 from db.session import get_session
@@ -154,6 +166,7 @@ def connect_mailbox(
     purpose: str = "",
     login_hint: str = "",
     user_id: str = Depends(require_user_id),
+    db: Session = Depends(get_session),
 ):
     if purpose not in MAILBOX_SCOPES:
         return JSONResponse(
@@ -168,13 +181,20 @@ def connect_mailbox(
     except OAuthConfigError as exc:
         return JSONResponse(status_code=422, content=error_body(VALIDATION_ERROR, str(exc)))
 
+    hint = login_hint.strip()[:320]
+    if purpose != mailbox_store.PURPOSE_PRIMARY and hint:
+        hinted = mailbox_store.get_user_mailbox(db, user_id, hint)
+        if hinted is not None and hinted.purpose == mailbox_store.PURPOSE_PRIMARY:
+            # Reconnecting the primary must keep gmail.modify (triage), never narrow it.
+            purpose = mailbox_store.PURPOSE_PRIMARY
+
     state = secrets.token_urlsafe(32)
     verifier, challenge = pkce_pair()
     url = client.authorization_url(
         purpose=purpose,
         state=state,
         code_challenge=challenge,
-        login_hint=login_hint.strip()[:320],
+        login_hint=hint,
     )
     response = RedirectResponse(url, status_code=302)
     response.set_cookie(
@@ -244,10 +264,30 @@ def mailbox_oauth_callback(
     except (OAuthConfigError, OAuthExchangeError):
         return _error_redirect(OAUTH_FAILED)
 
+    if not grant_serves(purpose, tokens.scopes):
+        # Granular consent without Gmail access (or no ``scope`` to verify): useless grant.
+        client.revoke(tokens.refresh_token)
+        _log.info("mailbox_oauth_scope_missing", purpose=purpose)
+        return _error_redirect(OAUTH_FAILED)
+
     if not tokens.email:
         # The grant is useless without knowing which mailbox it is: give it back.
         client.revoke(tokens.refresh_token)
         return _error_redirect(MAILBOX_EMAIL_MISSING)
+
+    existing = mailbox_store.get_user_mailbox(db, user_id, tokens.email)
+    if (
+        existing is not None
+        and existing.purpose == mailbox_store.PURPOSE_PRIMARY
+        and GMAIL_MODIFY_SCOPE not in tokens.scopes
+    ):
+        # The person picked their primary address in an invoices flow: keep the
+        # gmail.modify token (triage needs it) and hand the narrower grant back.
+        client.revoke(tokens.refresh_token)
+        _log.info("mailbox_primary_kept", reason="narrower_grant")
+        response = RedirectResponse(SUCCESS_REDIRECT, status_code=302)
+        response.delete_cookie(STATE_COOKIE, path=STATE_COOKIE_PATH)
+        return response
 
     mailbox_store.upsert_mailbox(
         db,

@@ -309,6 +309,8 @@ def get_invoice_document(
         )
     except (ChannelError, OSError) as exc:
         refuse(f"The document could not be read: {exc}", DocumentFetchError)
+    except Exception as exc:  # noqa: BLE001 — every fetch leaves an audit row, even an unexpected failure
+        refuse(f"The document could not be fetched ({type(exc).__name__})", DocumentFetchError)
 
     if mime not in ALLOWED_MIMES:
         refuse(f"Only PDF and image documents are returned (this is {mime})", mime=mime)
