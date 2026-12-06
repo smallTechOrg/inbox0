@@ -236,3 +236,14 @@ without bearer → 401, `/auth/zer0/login` → 302 to the production Zer0).
 
 **How the user tests it:** open https://inbox0.smalltech.in → Sign in with Google → connect tools@ and admin@ →
 Invoice finder for last month shows candidates; then account0's Collect month (account0 roadmap P15).
+
+### Later — Persistent mail index (requested 2026-12-06, not scheduled)
+
+- Goal: classify each email once. A per-message index (metadata, category, one-line summary from metadata only —
+  never bodies), kept per mailbox and updated incrementally with the Gmail History API (`historyId`), so a run only
+  classifies mail that arrived since the last sync.
+- `find_invoices` and the triage run read candidates from the index instead of re-scanning the window; a repeat
+  find for a month becomes a DB query with zero LLM calls for mail already seen.
+- Retention and privacy to decide with the user: today invoice candidates expire after 24 h because account0 is the
+  system of record (it keeps every collected invoice, its source and the collection run permanently).
+- Gate to be specified when scheduled.
