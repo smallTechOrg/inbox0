@@ -86,6 +86,9 @@ Then fill it in. `.env` is git-ignored and **must never be committed**.
 | `AGENT_NVIDIA_API_KEY` | your NVIDIA NIM key |
 | `AGENT_NVIDIA_BASE_URL` | `https://integrate.api.nvidia.com/v1` |
 | `AGENT_NVIDIA_DEFAULT_MODEL` | `nvidia/nemotron-3-nano-30b-a3b` |
+| `AGENT_ROUTER0_API_KEY` | *optional* — router0 gateway token; enables the automatic LLM fallback (empty = no fallback) |
+| `AGENT_ROUTER0_BASE_URL` | `https://api.router0.smalltech.in/v1` |
+| `AGENT_ROUTER0_FALLBACK_MODEL` | `claude-haiku-5-5` |
 | `AGENT_GOOGLE_CLIENT_ID` | from step 2 |
 | `AGENT_GOOGLE_CLIENT_SECRET` | from step 2 |
 | `AGENT_GOOGLE_REDIRECT_URI` | `http://localhost:8001/auth/google/callback` |
@@ -228,7 +231,7 @@ src/
   channels/       ChannelAdapter interface + the Gmail adapter (only impl in v1)
   graph/          LangGraph triage cascade (see spec/agent.md)
   tools/          pure functions: redact, rules, clustering, …
-  llm/            LLMClient + the NVIDIA NIM provider
+  llm/            LLMClient + NVIDIA NIM (primary) and router0 (fallback) providers
   db/             SQLAlchemy 2.0 models + session factory
   domain/         Pydantic domain models
   security/       Fernet encryption of stored refresh tokens

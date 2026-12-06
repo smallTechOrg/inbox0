@@ -1,4 +1,4 @@
-"""Failover semantics: NVIDIA primary → automatic Gemini fallback, per batch.
+"""Failover semantics: NVIDIA primary → automatic router0 fallback, per batch.
 
 No network. Fake providers script the failure modes; the contract under test is
 the one spec/architecture.md gives `src/llm/`: fail over on error/429/timeout,
@@ -92,7 +92,7 @@ class FakeProvider:
 async def test_healthy_primary_never_touches_the_fallback():
     views = _views(3)
     primary = FakeProvider("nvidia", [_answer(views)])
-    fallback = FakeProvider("gemini", [])
+    fallback = FakeProvider("router0", [])
     batch = await LLMClient(primary=primary, fallback=fallback).classify_batch(
         views, instructions="classify", item_schema=SCHEMA
     )
@@ -103,10 +103,10 @@ async def test_healthy_primary_never_touches_the_fallback():
     assert all(c.provider == "nvidia" for c in batch.calls)
 
 
-async def test_primary_failure_fails_over_to_gemini_and_surfaces_the_event():
+async def test_primary_failure_fails_over_to_router0_and_surfaces_the_event():
     views = _views(2)
     primary = FakeProvider("nvidia", [LLMError("nvidia timed out after 2 attempt(s)")])
-    fallback = FakeProvider("gemini", [_answer(views)])
+    fallback = FakeProvider("router0", [_answer(views)])
     batch = await LLMClient(primary=primary, fallback=fallback).classify_batch(
         views, instructions="classify", item_schema=SCHEMA
     )
@@ -114,21 +114,21 @@ async def test_primary_failure_fails_over_to_gemini_and_surfaces_the_event():
     assert batch.missing_ids == []
     assert len(batch.fallback_events) == 1
     event = batch.fallback_events[0]
-    assert (event.from_provider, event.to_provider) == ("nvidia", "gemini")
-    assert event.to_model == "gemini/model"
+    assert (event.from_provider, event.to_provider) == ("nvidia", "router0")
+    assert event.to_model == "router0/model"
     assert "timed out" in event.reason
     # accounting: the serving call is flagged as fallback
     assert batch.usage.fallback is True
-    assert batch.calls[-1].provider == "gemini"
+    assert batch.calls[-1].provider == "router0"
     assert batch.calls[-1].fallback is True
 
 
 async def test_next_batch_prefers_nvidia_again_after_a_fallback_batch():
-    """Failover is per batch, never sticky: batch 1 falls to Gemini, batch 2
-    is served by a recovered NVIDIA without Gemini being called."""
+    """Failover is per batch, never sticky: batch 1 falls to router0, batch 2
+    is served by a recovered NVIDIA without router0 being called."""
     views = _views(1)
     primary = FakeProvider("nvidia", [LLMError("boom"), _answer(views)])
-    fallback = FakeProvider("gemini", [_answer(views)])
+    fallback = FakeProvider("router0", [_answer(views)])
     client = LLMClient(primary=primary, fallback=fallback)
 
     first = await client.classify_batch(views, instructions="c", item_schema=SCHEMA)
@@ -143,13 +143,13 @@ async def test_next_batch_prefers_nvidia_again_after_a_fallback_batch():
 async def test_both_providers_failing_raises_a_clear_error_naming_both():
     views = _views(1)
     primary = FakeProvider("nvidia", [LLMError("nvidia down")])
-    fallback = FakeProvider("gemini", [LLMError("gemini down")])
+    fallback = FakeProvider("router0", [LLMError("router0 down")])
     with pytest.raises(LLMError) as excinfo:
         await LLMClient(primary=primary, fallback=fallback).classify_batch(
             views, instructions="c", item_schema=SCHEMA
         )
     message = str(excinfo.value)
-    assert "nvidia" in message and "gemini" in message
+    assert "nvidia" in message and "router0" in message
 
 
 async def test_no_fallback_configured_reraises_the_primary_error():
@@ -162,14 +162,14 @@ async def test_no_fallback_configured_reraises_the_primary_error():
 
 
 async def test_fallback_ignores_the_primary_model_override():
-    """A per-call `model=` names a PRIMARY model; Gemini uses its own model."""
+    """A per-call `model=` names a PRIMARY model; router0 uses its own model."""
     primary = FakeProvider("nvidia", [LLMError("down")])
-    fallback = FakeProvider("gemini", ["PONG"])
+    fallback = FakeProvider("router0", ["PONG"])
     result = await LLMClient(primary=primary, fallback=fallback).call_model(
         "ping", model="nvidia/some-experimental-model"
     )
-    assert result.provider == "gemini"
-    assert fallback.calls[0]["model"] == "gemini/model"
+    assert result.provider == "router0"
+    assert fallback.calls[0]["model"] == "router0/model"
     assert result.fallback is True
 
 
@@ -199,3 +199,38 @@ async def test_malformed_entries_degrade_to_missing_or_invalid_never_a_crash():
     assert [r["thread_id"] for r in batch.results] == ["t-0"]
     assert batch.missing_ids == ["t-1"]
     assert batch.invalid  # the malformed entry is reported, not guessed
+
+
+# --- router0 fallback wiring (no network) ---------------------------------
+
+
+def _wiring_settings(**overrides):
+    from types import SimpleNamespace
+
+    base = dict(
+        router0_api_key="",
+        router0_base_url="https://api.router0.smalltech.in/v1",
+        router0_fallback_model="claude-haiku-5-5",
+        llm_timeout_seconds=5.0,
+        llm_max_retries=2,
+    )
+    base.update(overrides)
+    return SimpleNamespace(**base)
+
+
+def test_no_router0_key_means_no_fallback(monkeypatch):
+    from llm.client import make_fallback_provider
+
+    monkeypatch.delenv("AGENT_ROUTER0_API_KEY", raising=False)
+    assert make_fallback_provider(_wiring_settings()) is None
+
+
+def test_router0_key_builds_the_router0_fallback(monkeypatch):
+    from llm.client import make_fallback_provider
+    from llm.providers.router0 import Router0Provider
+
+    monkeypatch.delenv("AGENT_ROUTER0_FALLBACK_MODEL", raising=False)
+    provider = make_fallback_provider(_wiring_settings(router0_api_key="test-key"))
+    assert isinstance(provider, Router0Provider)
+    assert provider.name == "router0"
+    assert provider.default_model == "claude-haiku-5-5"

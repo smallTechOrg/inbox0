@@ -112,15 +112,14 @@ def check_env() -> None:
         return
     ok(".env exists")
 
-    providers = {
-        "AGENT_ANTHROPIC_API_KEY": "Anthropic",
-        "AGENT_GEMINI_API_KEY":    "Gemini",
-    }
-    found = [name for key, name in providers.items() if env_key_set(env, key)]
-    if found:
-        ok(f"API key set: {', '.join(found)}")
+    if env_key_set(env, "AGENT_NVIDIA_API_KEY"):
+        ok("API key set: NVIDIA NIM (primary LLM)")
     else:
-        fail("No provider key found in .env — set AGENT_ANTHROPIC_API_KEY or AGENT_GEMINI_API_KEY")
+        fail("No LLM key found in .env — set AGENT_NVIDIA_API_KEY")
+    if env_key_set(env, "AGENT_ROUTER0_API_KEY"):
+        ok("API key set: router0 (LLM fallback)")
+    else:
+        warn("AGENT_ROUTER0_API_KEY not set — no automatic LLM fallback")
 
 
 def check_python_env() -> None:
@@ -131,9 +130,9 @@ def check_python_env() -> None:
         return
     ok(".venv present")
 
-    r = run(["uv", "run", "python", "-c", "import fastapi, sqlalchemy, langgraph, anthropic"])
+    r = run(["uv", "run", "python", "-c", "import fastapi, sqlalchemy, langgraph, openai"])
     if r.returncode == 0:
-        ok("core packages importable (fastapi, sqlalchemy, langgraph, anthropic)")
+        ok("core packages importable (fastapi, sqlalchemy, langgraph, openai)")
     else:
         fail("missing packages — run: uv sync")
 

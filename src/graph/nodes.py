@@ -319,7 +319,7 @@ def make_nodes(deps: TriageDeps) -> dict[str, Callable[[RunState], dict[str, Any
         if outcome.was_fallback:
             _emit(deps, state, "fallback",
                   outcome.fallback_reason
-                  or "NVIDIA was unavailable — switched to Gemini for this batch.",
+                  or "NVIDIA was unavailable — switched to router0 for this batch.",
                   {"provider": outcome.provider, "model": outcome.model})
         _emit(deps, state, "cost_tick",
               f"LLM calls: {cost.calls} · tokens {cost.tokens_in}/{cost.tokens_out} · "

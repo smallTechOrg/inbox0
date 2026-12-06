@@ -6,7 +6,7 @@ models (Nemotron): ``disable_thinking=True`` turns chain-of-thought off via
 ``chat_template_kwargs`` so structured-output calls spend their token budget on
 the answer, not on thought text.
 
-Failover to Gemini on error/429/timeout is owned by ``llm.client`` — this class
+Failover to router0 on error/429/timeout is owned by ``llm.client`` — this class
 only guarantees that a single call can never stall past the hard timeout.
 """
 

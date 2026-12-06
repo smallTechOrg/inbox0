@@ -31,7 +31,9 @@ class TestDefaults:
         s = _settings(monkeypatch)
         assert s.database_url == "sqlite:///./data/agent.db"
         assert s.nvidia_default_model == "nvidia/nemotron-3-nano-30b-a3b"
-        assert s.gemini_fallback_model == "gemini-2.5-flash-lite"
+        assert s.router0_base_url == "https://api.router0.smalltech.in/v1"
+        assert s.router0_fallback_model == "claude-haiku-5-5"
+        assert s.router0_api_key == ""
         assert s.llm_timeout_seconds == 30.0
         assert s.chunk_limit == 50
         assert s.port == 8001
@@ -40,16 +42,16 @@ class TestDefaults:
     def test_presence_checks_are_boolean_only(self, monkeypatch):
         s = _settings(monkeypatch)
         assert s.has_nvidia_key is False
-        assert s.has_gemini_key is False
+        assert s.has_router0_key is False
         assert s.has_google_oauth is False
         s2 = _settings(
             monkeypatch,
             AGENT_NVIDIA_API_KEY="k",
-            AGENT_GEMINI_API_KEY="k",
+            AGENT_ROUTER0_API_KEY="k",
             AGENT_GOOGLE_CLIENT_ID="id",
             AGENT_GOOGLE_CLIENT_SECRET="sec",
         )
-        assert s2.has_nvidia_key and s2.has_gemini_key and s2.has_google_oauth
+        assert s2.has_nvidia_key and s2.has_router0_key and s2.has_google_oauth
 
 
 class TestEnvOverrides:

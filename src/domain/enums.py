@@ -63,8 +63,11 @@ class DecisionSource(StrEnum):
 
 
 class LlmProvider(StrEnum):
+    # `llm_calls.provider` is a plain String(16) column, so ledger rows written
+    # before the router0 switch may still read "gemini"; nothing parses that
+    # column back into this enum, so those rows stay readable as-is.
     NVIDIA = "nvidia"
-    GEMINI = "gemini"
+    ROUTER0 = "router0"
 
 
 class ProfileOrigin(StrEnum):

@@ -1,7 +1,7 @@
 """Shared OpenAI-compatible chat provider.
 
-Both NVIDIA NIM and Gemini expose OpenAI-compatible chat-completions endpoints,
-so one wrapper serves both, with:
+Both NVIDIA NIM and the router0 gateway expose OpenAI-compatible
+chat-completions endpoints, so one wrapper serves both, with:
 
 * a **per-call swappable model id** (never hardcoded — the default comes from
   settings and any call may override it),
@@ -10,7 +10,7 @@ so one wrapper serves both, with:
   plain float timeout; the outer deadline bounds total elapsed time. A stalled
   provider is impossible by construction (the old build hung on NVIDIA).
 * bounded exponential-backoff retries (small — the failover client owns the
-  bigger safety net: NVIDIA → Gemini),
+  bigger safety net: NVIDIA → router0),
 * the process-wide outbound throttle (``llm.throttle``) on every request,
 * token + cost accounting returned on every call.
 """

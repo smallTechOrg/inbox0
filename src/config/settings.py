@@ -26,9 +26,11 @@ class Settings(BaseSettings):
     # Never hardcoded at a call site — every call may override this per user.
     nvidia_default_model: str = Field(default="nvidia/nemotron-3-nano-30b-a3b")
 
-    # --- LLM fallback: Gemini -------------------------------------------
-    gemini_api_key: str = Field(default="")
-    gemini_fallback_model: str = Field(default="gemini-2.5-flash-lite")
+    # --- LLM fallback: router0 (smallTech's OpenAI-compatible gateway) --
+    # Empty key = no fallback: a failing NVIDIA call surfaces as an error.
+    router0_api_key: str = Field(default="")
+    router0_base_url: str = Field(default="https://api.router0.smalltech.in/v1")
+    router0_fallback_model: str = Field(default="claude-haiku-5-5")
 
     # --- LLM call behaviour ---------------------------------------------
     # Hard per-call timeout — a stalled provider is impossible by construction
@@ -60,9 +62,9 @@ class Settings(BaseSettings):
         return bool(self.nvidia_api_key.strip())
 
     @property
-    def has_gemini_key(self) -> bool:
+    def has_router0_key(self) -> bool:
         """Presence-only check — never log or expose the key itself."""
-        return bool(self.gemini_api_key.strip())
+        return bool(self.router0_api_key.strip())
 
     @property
     def has_google_oauth(self) -> bool:

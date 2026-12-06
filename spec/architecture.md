@@ -12,7 +12,7 @@ FastAPI backend (:8001)
    ├─ Triage runner: LangGraph graph (spec/agent.md), one run at a time per user
    ├─ Event bus: per-run SSE stream (feed + progress + cost ticker)
    └─ SQLite (./data/agent.db) — all state, keyed by user_id
-LLM: NVIDIA NIM (primary) → Gemini (automatic fallback), hard timeouts
+LLM: NVIDIA NIM (primary) → router0 gateway (automatic fallback), hard timeouts
 Observability: LangSmith tracing + structured JSON logs (stdout)
 ```
 
@@ -29,8 +29,8 @@ Observability: LangSmith tracing + structured JSON logs (stdout)
   (b) refuses any op that is not `add_label`/`remove_label`/`remove_INBOX`, and
   (c) honors the test-isolation guard (below).
 - **`src/llm/`** — one `classify_batch()` client. Primary NVIDIA NIM
-  (OpenAI-compatible); on error, HTTP 429, or timeout it fails over to Gemini for
-  the current batch and probes NVIDIA again on the next batch (prefer returning to
+  (OpenAI-compatible); on error, HTTP 429, or timeout it fails over to the router0
+  gateway (OpenAI-compatible, optional) for the current batch and probes NVIDIA again on the next batch (prefer returning to
   primary). Hard per-call timeout (`AGENT_LLM_TIMEOUT_SECONDS`, default 30s) —
   a stalled provider is impossible by construction. Records every call (provider,
   model, tokens, latency, est. cost, fallback flag) to `llm_calls`.
@@ -104,7 +104,7 @@ cross-user code path.
 | Language | Python 3.12+ (backend), TypeScript (frontend) |
 | Agent framework | LangGraph |
 | LLM primary | NVIDIA NIM — `AGENT_NVIDIA_API_KEY/BASE_URL/DEFAULT_MODEL` (default `nvidia/nemotron-3-nano-30b-a3b`) |
-| LLM fallback | Gemini — `AGENT_GEMINI_API_KEY`, `AGENT_GEMINI_FALLBACK_MODEL=gemini-2.5-flash-lite` |
+| LLM fallback | router0 (smallTech's OpenAI-compatible LLM gateway) — `AGENT_ROUTER0_API_KEY` (empty = no fallback), `AGENT_ROUTER0_BASE_URL=https://api.router0.smalltech.in/v1`, `AGENT_ROUTER0_FALLBACK_MODEL=claude-haiku-5-5` |
 | Backend | FastAPI + uvicorn, port 8001 (`PORT`/`AGENT_PORT`) |
 | Database | SQLite via SQLAlchemy 2.x (`sqlite:///./data/agent.db`); Postgres migration path documented in Phase 3 (`docs/postgres-migration.md`) — schema uses only Postgres-compatible types |
 | Frontend | Next.js 15 + React 19, dev port 3000, `/api` proxied to backend |

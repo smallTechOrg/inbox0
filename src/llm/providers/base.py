@@ -14,15 +14,12 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
 # USD per 1M tokens, keyed by model id. NVIDIA NIM's hosted endpoints are not
-# metered per token today, so they price at 0.0. Gemini prices are the published
-# 2.5 Flash-Lite rates. Unknown models price at 0.0 rather than guessing.
+# metered per token today, so they price at 0.0. router0 fallback models are not
+# listed yet (gateway pricing unconfirmed), so they also price at 0.0 — unknown
+# models price at 0.0 rather than guessing.
 PRICING_USD_PER_MTOK: dict[str, tuple[float, float]] = {
     # model id: (input, output)
     "nvidia/nemotron-3-nano-30b-a3b": (0.0, 0.0),
-    "gemini-2.5-flash-lite": (0.10, 0.40),
-    "gemini-flash-lite-latest": (0.10, 0.40),
-    "gemini-2.5-flash": (0.30, 2.50),
-    "gemini-flash-latest": (0.30, 2.50),
 }
 
 _UNKNOWN_MODEL_PRICE = (0.0, 0.0)
@@ -75,7 +72,7 @@ class BatchClassification:
     needs-review rather than guessing. ``calls`` carries per-provider-call
     accounting (provider, model, tokens, latency, usd, fallback flag) for
     ``llm_calls`` persistence; ``fallback_events`` carries every automatic
-    NVIDIA→Gemini failover that happened while serving this batch.
+    NVIDIA→router0 failover that happened while serving this batch.
     """
 
     results: list[dict[str, Any]] = field(default_factory=list)
