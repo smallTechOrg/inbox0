@@ -203,8 +203,11 @@ export function Dashboard({ me, onSignedOut }: { me: Me; onSignedOut: () => void
     : !hasPrimary && !(mailboxesSupported && mailboxesLoading)
       ? 'No Gmail mailbox is connected for cleaning.'
       : null
-  const reconnectUrl =
-    mailboxesSupported && primary ? mailboxConnectUrl('primary', primary.address) : null
+  // With multi-mailbox support, (re)connecting always goes through per-mailbox consent;
+  // the legacy /auth/google/login is refused when sign-in goes through Zer0.
+  const reconnectUrl = mailboxesSupported
+    ? mailboxConnectUrl('primary', primary?.address)
+    : null
   const you = me.name ?? me.email
 
   const activeRun = activeRunId ? (runs.find((r) => r.id === activeRunId) ?? null) : null
