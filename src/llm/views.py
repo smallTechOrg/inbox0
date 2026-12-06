@@ -22,6 +22,16 @@ SNIPPET_MAX_CHARS = 90
 #: Attachment metadata caps — filenames + mime types only, never content.
 MAX_ATTACHMENTS = 10
 ATTACHMENT_ENTRY_MAX_CHARS = 160
+#: spec/architecture.md § Privacy Boundary: filenames ≤ 100 chars.
+ATTACHMENT_FILENAME_MAX_CHARS = 100
+
+
+def _clip_attachment(entry: str) -> str:
+    """``"filename|mime"`` with the filename clipped to 100 chars."""
+    name, sep, mime = str(entry).rpartition("|")
+    if not sep:
+        return str(entry)[:ATTACHMENT_FILENAME_MAX_CHARS]
+    return f"{name[:ATTACHMENT_FILENAME_MAX_CHARS]}|{mime}"[:ATTACHMENT_ENTRY_MAX_CHARS]
 
 #: The complete, closed set of fields allowed into a prompt. A unit test asserts
 #: the dataclass exposes exactly this set — adding a field is a deliberate,
@@ -68,7 +78,7 @@ class ClassifierView:
         if len(self.snippet) > SNIPPET_MAX_CHARS:
             object.__setattr__(self, "snippet", self.snippet[:SNIPPET_MAX_CHARS])
         cleaned = tuple(
-            str(a)[:ATTACHMENT_ENTRY_MAX_CHARS] for a in (self.attachments or ()) if a
+            _clip_attachment(a) for a in (self.attachments or ()) if a
         )[:MAX_ATTACHMENTS]
         object.__setattr__(self, "attachments", cleaned)
 

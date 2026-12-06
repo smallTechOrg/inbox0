@@ -16,7 +16,7 @@ spec/roadmap.md Phase-1 slices:
 - ``events.publish_run_event(db, user_id=, run_id=, type=, sentence=,
   detail=)`` (runs-undo-api): persist the run_events row, then emit on the bus.
 - ``llm.get_llm_client().classify_batch(...)`` (llm-provider): one batched
-  call, NVIDIA → router0 fallback inside, hard timeout, cost accounting.
+  call to router0 (router0 does provider failover), hard timeout, cost accounting.
 """
 
 from __future__ import annotations
@@ -294,8 +294,8 @@ def _update_run(run_id: str, **fields: Any) -> None:
 
 def _classify(views: Sequence[ClassifierView],
               taxonomy: Sequence[TaxonomyEntry]) -> ClassifyOutcome:
-    """One batched LLM call via src/llm (NVIDIA → router0 fallback + hard timeout
-    live in that layer). Adapts BatchClassification → ClassifyOutcome."""
+    """One batched LLM call via src/llm (router0 only; hard timeout lives in that
+    layer). Adapts BatchClassification → ClassifyOutcome."""
     from llm import get_llm_client
 
     client = get_llm_client()
@@ -316,7 +316,8 @@ def _classify(views: Sequence[ClassifierView],
         missing_ids=list(batch.missing_ids)
         + [str(e.get("raw", {}).get("thread_id", "")) for e in batch.invalid
            if isinstance(e.get("raw"), dict)],
-        provider=(getattr(usage, "provider", "") or "nvidia") if usage else "nvidia",
+        provider=(getattr(usage, "provider", "") or "router0") if usage else "router0",
+        routed_provider=getattr(usage, "routed_provider", None) if usage else None,
         model=(usage.model if usage else "") or "",
         tokens_in=(usage.tokens_in if usage else 0) or 0,
         tokens_out=(usage.tokens_out if usage else 0) or 0,
@@ -342,23 +343,23 @@ def _with_llm_ledger(deps: TriageDeps, *, user_id: str, run_id: str) -> TriageDe
                  taxonomy: Sequence[TaxonomyEntry]) -> ClassifyOutcome:
         outcome = inner(views, taxonomy)
         try:
-            from db.models import LlmCall
-            from db.session import create_db_session
+            from llm.ledger import PURPOSE_TRIAGE, LLMCallRecord, record_llm_call
 
-            with create_db_session() as db:
-                db.add(
-                    LlmCall(
-                        user_id=user_id,
-                        run_id=run_id,
-                        provider=outcome.provider,
-                        model=outcome.model,
-                        tokens_in=outcome.tokens_in,
-                        tokens_out=outcome.tokens_out,
-                        latency_ms=outcome.latency_ms,
-                        est_cost_usd=outcome.est_cost_usd,
-                        was_fallback=outcome.was_fallback,
-                    )
+            record_llm_call(
+                LLMCallRecord(
+                    user_id=user_id,
+                    run_id=run_id,
+                    purpose=PURPOSE_TRIAGE,
+                    provider=outcome.provider,
+                    routed_provider=outcome.routed_provider,
+                    model=outcome.model,
+                    tokens_in=outcome.tokens_in,
+                    tokens_out=outcome.tokens_out,
+                    latency_ms=outcome.latency_ms,
+                    est_cost_usd=outcome.est_cost_usd,
+                    was_fallback=outcome.was_fallback,
                 )
+            )
         except Exception:  # noqa: BLE001 — the ledger never fails a run
             _log.warning("llm_calls ledger write failed run=%s", run_id, exc_info=True)
         return outcome

@@ -36,7 +36,8 @@ Permanent safety invariants:
 
 You also need:
 
-1. An **NVIDIA NIM API key** (free tier) from <https://build.nvidia.com/> — the LLM provider.
+1. A **router0 API key** (`r0-sk-…`) — router0 is smallTech's OpenAI-compatible LLM gateway and the
+   only LLM provider (it does provider failover itself).
 2. A **Google Cloud OAuth client** of your own (see below).
 
 ---
@@ -83,12 +84,9 @@ Then fill it in. `.env` is git-ignored and **must never be committed**.
 | Variable | Meaning |
 |----------|---------|
 | `AGENT_DATABASE_URL` | SQLite path, e.g. `sqlite:///./data/agent.db` |
-| `AGENT_NVIDIA_API_KEY` | your NVIDIA NIM key |
-| `AGENT_NVIDIA_BASE_URL` | `https://integrate.api.nvidia.com/v1` |
-| `AGENT_NVIDIA_DEFAULT_MODEL` | `nvidia/nemotron-3-nano-30b-a3b` |
-| `AGENT_ROUTER0_API_KEY` | *optional* — router0 gateway token; enables the automatic LLM fallback (empty = no fallback) |
-| `AGENT_ROUTER0_BASE_URL` | `https://api.router0.smalltech.in/v1` |
-| `AGENT_ROUTER0_FALLBACK_MODEL` | `claude-haiku-5-5` |
+| `AGENT_LLM_API_KEY` | your router0 token (legacy `INBOX0_LLM_API_KEY` / `AGENT_ROUTER0_API_KEY` still read) |
+| `AGENT_LLM_BASE_URL` | `https://api.router0.smalltech.in/v1` |
+| `AGENT_LLM_MODEL` | `claude-haiku-5-5` |
 | `AGENT_GOOGLE_CLIENT_ID` | from step 2 |
 | `AGENT_GOOGLE_CLIENT_SECRET` | from step 2 |
 | `AGENT_GOOGLE_REDIRECT_URI` | `http://localhost:8001/auth/google/callback` |
@@ -96,6 +94,7 @@ Then fill it in. `.env` is git-ignored and **must never be committed**.
 | `PORT` | `8001` |
 | `AGENT_LOG_LEVEL` | `INFO` |
 | `LANGCHAIN_API_KEY` | *optional* — enables LangSmith tracing when present |
+| `AGENT_PUBLIC_URL`, `AGENT_ZER0_*`, `AGENT_LEGACY_LOGIN`, `AGENT_MCP_TOKEN_*`, `AGENT_GOOGLE_MAILBOX_REDIRECT_URI`, `AGENT_GMAIL_FAKE_DIR` | Phase 4 (Zer0 sign-in, mailboxes, invoice finder, MCP) — see `.env.example` |
 
 Generate a secret key:
 
@@ -182,7 +181,7 @@ rules, chat, digest, backlog cleanup and the cost panel. See [`spec/roadmap.md`]
 
 ## Tests
 
-Tests and evals run against the **real** NVIDIA NIM endpoint and the **real** Gmail API using the keys
+Tests and evals run against the **real** router0 LLM gateway and the **real** Gmail API using the keys
 in `.env`, and against the same SQLite driver used in production. Nothing is stubbed at the
 integration or E2E level.
 
@@ -201,7 +200,7 @@ All commands must exit 0, and `alembic current` must print a revision hash rathe
 ### Notes on the suites
 
 - `tests/integration/test_triage_pipeline.py` triages a fixture of **220 real-shaped threads** against
-  the live NVIDIA NIM endpoint and asserts all 220 have persisted decisions and that cluster
+  the live router0 gateway and asserts all 220 have persisted decisions and that cluster
   item-counts sum to 220 — deliberately larger than any plausible sample size.
 - `tests/integration/test_gmail_adapter.py` hits the **real Gmail API** with your stored refresh
   token, and **skips loudly (unverified, not passing)** if no mailbox is connected.
@@ -231,7 +230,7 @@ src/
   channels/       ChannelAdapter interface + the Gmail adapter (only impl in v1)
   graph/          LangGraph triage cascade (see spec/agent.md)
   tools/          pure functions: redact, rules, clustering, …
-  llm/            LLMClient + NVIDIA NIM (primary) and router0 (fallback) providers
+  llm/            LLMClient (router0 only) + llm_calls ledger
   db/             SQLAlchemy 2.0 models + session factory
   domain/         Pydantic domain models
   security/       Fernet encryption of stored refresh tokens

@@ -1,9 +1,9 @@
 """Public surface of the LLM layer.
 
 Import from here: ``from llm import LLMClient, ClassifierView, get_llm_client``.
-NVIDIA NIM is the primary provider; the router0 gateway is the automatic
-fallback; the input type (:class:`ClassifierView`) makes email bodies
-unrepresentable in a prompt.
+router0 (smallTech's OpenAI-compatible gateway) is the only provider; the input
+type (:class:`ClassifierView`) makes email bodies unrepresentable in a
+classification prompt.
 """
 
 from llm.client import (
@@ -15,21 +15,22 @@ from llm.client import (
     LLMResult,
     LLMSchemaError,
     get_llm_client,
-    make_fallback_provider,
-    make_primary_provider,
+    make_provider,
     reset_llm_client,
 )
+from llm.ledger import LLMCallRecord, record_llm_call
 
 __all__ = [
     "BatchClassification",
     "ClassifierView",
     "FallbackEvent",
+    "LLMCallRecord",
     "LLMClient",
     "LLMError",
     "LLMResult",
     "LLMSchemaError",
     "get_llm_client",
-    "make_fallback_provider",
-    "make_primary_provider",
+    "make_provider",
+    "record_llm_call",
     "reset_llm_client",
 ]

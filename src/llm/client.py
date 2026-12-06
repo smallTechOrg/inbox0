@@ -1,27 +1,28 @@
-"""The LLM layer's public surface: one ``classify_batch()`` client.
+"""The LLM layer's public surface: one router0-backed client.
 
 Everything in the app talks to :class:`LLMClient`; nothing imports a provider
-directly. Semantics (spec/architecture.md `src/llm/`):
+directly. Semantics (spec/architecture.md § LLM (Phase 4 / P13 change)):
 
-* **Primary NVIDIA NIM, automatic router0 fallback.** On error, HTTP 429, or
-  timeout the current batch fails over to the router0 gateway; the NEXT batch tries NVIDIA
-  first again (prefer returning to primary — there is no sticky failover state).
+* **router0 only.** Every call goes to smallTech's OpenAI-compatible router0
+  gateway (``AGENT_LLM_BASE_URL`` / ``AGENT_LLM_API_KEY`` / ``AGENT_LLM_MODEL``).
+  router0 does the upstream provider failover; the upstream that served a call
+  comes back as ``LLMResult.routed_provider`` (``X-Router0-Provider``). There is
+  no client-side failover, so ``fallback_events`` is always empty.
 * **Hard per-call timeout** (``AGENT_LLM_TIMEOUT_SECONDS``): a stalled provider
   is impossible by construction (``asyncio.wait_for`` in the provider layer).
-* **Full accounting surfaced to callers**: every underlying provider call comes
-  back on ``BatchClassification.calls`` (provider, model, tokens, latency, usd,
-  fallback flag) and every failover on ``fallback_events`` — the caller persists
-  ``llm_calls`` rows and emits feed events from these.
+* **Full accounting surfaced to callers**: every provider call comes back on
+  ``BatchClassification.calls`` (provider, routed provider, model, tokens,
+  latency, usd) — the caller persists ``llm_calls`` rows (``llm.ledger``).
 * **Privacy by type**: ``classify_batch`` accepts ONLY ``ClassifierView``
   instances — an email body is unrepresentable in the input type.
+  ``complete_json`` (the invoice finder's entry) takes a prompt string the caller
+  builds from metadata only; the finder's own payload-spy test guards it.
 """
 
 from __future__ import annotations
 
 import asyncio
-import dataclasses
 import json
-import os
 import re
 import time
 from typing import Any, Mapping, Sequence
@@ -29,6 +30,7 @@ from typing import Any, Mapping, Sequence
 from jsonschema import Draft202012Validator
 
 from config.settings import get_settings
+from llm.ledger import LLMCallRecord, record_llm_call
 from llm.providers.base import (
     BatchClassification,
     FallbackEvent,
@@ -38,16 +40,15 @@ from llm.providers.base import (
     LLMSchemaError,
     estimate_cost_usd,
 )
-from llm.providers.nvidia import NvidiaProvider
-from llm.providers.router0 import ROUTER0_BASE_URL, ROUTER0_DEFAULT_MODEL, Router0Provider
+from llm.providers.router0 import Router0Provider
 from llm.views import ClassifierView
 
 __all__ = [
     "LLMClient",
+    "LLMCallRecord",
     "get_llm_client",
     "reset_llm_client",
-    "make_primary_provider",
-    "make_fallback_provider",
+    "make_provider",
     "BatchClassification",
     "ClassifierView",
     "FallbackEvent",
@@ -73,148 +74,73 @@ _BATCH_SYSTEM = (
     "explanation outside the JSON."
 )
 
+_JSON_SYSTEM = (
+    "You are a precise classification engine. Reply with JSON only — no prose, "
+    "no markdown fences, no explanation outside the JSON."
+)
+
 _ID_FIELD = "thread_id"
 
 
-def _setting(settings: Any, name: str, env_var: str, default: str = "") -> str:
-    """Read a spec'd setting, tolerating the settings slice landing in parallel."""
-    value = str(getattr(settings, name, "") or "").strip()
-    return value or os.environ.get(env_var, "").strip() or default
-
-
-def make_primary_provider(settings: Any | None = None) -> NvidiaProvider:
-    """The primary provider: NVIDIA NIM."""
+def make_provider(settings: Any | None = None) -> Router0Provider:
+    """The one provider: router0 (raises ``LLMError`` naming the env var if no key)."""
     s = settings or get_settings()
-    return NvidiaProvider(
-        api_key=s.nvidia_api_key,
-        base_url=s.nvidia_base_url,
-        default_model=s.nvidia_default_model,
-        timeout_s=s.llm_timeout_seconds,
-        max_retries=min(int(getattr(s, "llm_max_retries", 2) or 2), 2),
-    )
-
-
-def make_fallback_provider(settings: Any | None = None) -> Router0Provider | None:
-    """The automatic fallback: the router0 gateway. ``None`` when no key is configured."""
-    s = settings or get_settings()
-    api_key = _setting(s, "router0_api_key", "AGENT_ROUTER0_API_KEY")
-    if not api_key:
-        return None
     return Router0Provider(
-        api_key=api_key,
-        base_url=_setting(s, "router0_base_url", "AGENT_ROUTER0_BASE_URL", ROUTER0_BASE_URL),
-        default_model=_setting(
-            s, "router0_fallback_model", "AGENT_ROUTER0_FALLBACK_MODEL", ROUTER0_DEFAULT_MODEL
-        ),
+        api_key=s.llm_api_key,
+        base_url=s.llm_base_url,
+        default_model=s.llm_model,
         timeout_s=s.llm_timeout_seconds,
         max_retries=min(int(getattr(s, "llm_max_retries", 2) or 2), 2),
     )
 
 
 class LLMClient:
-    """NVIDIA-primary, router0-fallback client with per-batch failover."""
+    """router0-only client: batched classification + single JSON completions."""
 
     def __init__(
         self,
-        primary: LLMProvider | None = None,
-        fallback: LLMProvider | None = None,
+        provider: LLMProvider | None = None,
         *,
         default_model: str | None = None,
-        _no_fallback: bool = False,
     ) -> None:
-        self._primary = primary if primary is not None else make_primary_provider()
-        if fallback is not None:
-            self._fallback: LLMProvider | None = fallback
-        elif _no_fallback:
-            self._fallback = None
-        else:
-            self._fallback = make_fallback_provider()
-        self._default_model = default_model or self._primary.default_model
+        self._provider = provider if provider is not None else make_provider()
+        self._default_model = default_model or self._provider.default_model
 
     @property
     def default_model(self) -> str:
         return self._default_model
 
     @property
-    def has_fallback(self) -> bool:
-        return self._fallback is not None
+    def provider_name(self) -> str:
+        return self._provider.name
 
-    # ------------------------------------------------------------- failover
-
-    async def _call_with_failover(
-        self, prompt: str, *, model: str | None, **kwargs: Any
-    ) -> tuple[LLMResult, FallbackEvent | None]:
-        """One completion: primary first, router0 on any primary failure.
-
-        Every entry point starts here at the PRIMARY — a batch that fell over to
-        router0 does not stick; the next batch probes NVIDIA again automatically.
-        """
+    async def _call(self, prompt: str, *, model: str | None, **kwargs: Any) -> LLMResult:
+        """One completion through router0, logged start/finish."""
         log = _log()
         model_id = model or self._default_model
+        log.info("llm.call_started", provider=self._provider.name, model=model_id)
         started = time.perf_counter()
-        log.info("llm.call_started", provider=self._primary.name, model=model_id)
         try:
-            result = await self._primary.call_model(prompt, model=model_id, **kwargs)
-        except LLMError as primary_exc:
+            result = await self._provider.call_model(prompt, model=model_id, **kwargs)
+        except LLMError as exc:
             log.warning(
-                "llm.primary_failed",
-                provider=self._primary.name,
+                "llm.call_failed",
+                provider=self._provider.name,
                 model=model_id,
                 latency_ms=int((time.perf_counter() - started) * 1000),
-                error=str(primary_exc)[:300],
+                error=str(exc)[:300],
             )
-            if self._fallback is None:
-                raise
-            event = FallbackEvent(
-                from_provider=self._primary.name,
-                from_model=model_id,
-                to_provider=self._fallback.name,
-                to_model=self._fallback.default_model,
-                reason=str(primary_exc)[:300],
-            )
-            log.warning(
-                "llm.fallback",
-                from_provider=event.from_provider,
-                from_model=event.from_model,
-                to_provider=event.to_provider,
-                to_model=event.to_model,
-                reason=event.reason,
-            )
-            try:
-                # The per-call `model` override is a PRIMARY model id; the
-                # fallback always uses its own configured model.
-                result = await self._fallback.call_model(
-                    prompt, model=self._fallback.default_model, **kwargs
-                )
-            except LLMError as fallback_exc:
-                raise LLMError(
-                    "both providers failed — "
-                    f"{self._primary.name} ({model_id}): {primary_exc}; "
-                    f"{self._fallback.name} ({self._fallback.default_model}): {fallback_exc}",
-                    model=model_id,
-                    provider=self._primary.name,
-                ) from fallback_exc
-            result = dataclasses.replace(result, fallback=True)
-            log.info(
-                "llm.call_finished",
-                provider=result.provider,
-                model=result.model,
-                prompt_tokens=result.tokens_in,
-                completion_tokens=result.tokens_out,
-                latency_ms=result.latency_ms,
-                fallback=True,
-            )
-            return result, event
+            raise
         log.info(
             "llm.call_finished",
             provider=result.provider,
+            routed_provider=result.routed_provider,
             model=result.model,
             prompt_tokens=result.tokens_in,
             completion_tokens=result.tokens_out,
             latency_ms=result.latency_ms,
-            fallback=False,
         )
-        return result, None
+        return result
 
     # ------------------------------------------------------------------ text
 
@@ -229,8 +155,8 @@ class LLMClient:
         max_tokens: int = 4096,
         disable_thinking: bool = False,
     ) -> LLMResult:
-        """One completion (with failover). Returns text + token/cost accounting."""
-        result, _event = await self._call_with_failover(
+        """One completion. Returns text + token/cost accounting."""
+        return await self._call(
             prompt,
             model=model,
             system=system,
@@ -239,7 +165,6 @@ class LLMClient:
             max_tokens=max_tokens,
             disable_thinking=disable_thinking,
         )
-        return result
 
     def call_model_sync(self, prompt: str, **kwargs: Any) -> LLMResult:
         """Blocking wrapper for synchronous call sites (e.g. sync graph nodes)."""
@@ -249,6 +174,83 @@ class LLMClient:
             return asyncio.run(self.call_model(prompt, **kwargs))
         raise RuntimeError(
             "call_model_sync() cannot run inside an active event loop; await call_model()."
+        )
+
+    # ------------------------------------------------------------ JSON entry
+
+    async def complete_json(
+        self,
+        prompt: str,
+        *,
+        purpose: str,
+        user_id: str,
+        run_id: str | None = None,
+        system: str | None = None,
+        json_schema: dict[str, Any] | None = None,
+        model: str | None = None,
+        max_tokens: int = 4096,
+        temperature: float = 0.0,
+        record: bool = True,
+    ) -> tuple[Any | None, LLMCallRecord]:
+        """ONE router0 call whose reply is parsed as JSON — the invoice finder's entry.
+
+        Returns ``(parsed, call_record)``: ``parsed`` is the decoded JSON value
+        (object or array; fences/preamble tolerated) or ``None`` when the call
+        failed or the reply was not JSON. Never raises for provider/parse
+        failures — ``call_record.error`` says what went wrong, so the caller can
+        degrade (the finder marks its candidates ``unscreened``). When
+        ``record`` is true one ``llm_calls`` row is written (``provider=router0``,
+        ``routed_provider``, ``purpose``, ``run_id`` may be ``None``) and its id is
+        on ``call_record.id``. ``prompt`` must be built from metadata only.
+        """
+        model_id = model or self._default_model
+        parsed: Any | None = None
+        error: str | None = None
+        result: LLMResult | None = None
+        started = time.perf_counter()
+        try:
+            result = await self._call(
+                prompt,
+                model=model_id,
+                system=system or _JSON_SYSTEM,
+                json_schema=json_schema,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                disable_thinking=True,
+            )
+        except LLMError as exc:
+            error = str(exc)[:500] or type(exc).__name__
+        else:
+            try:
+                parsed = _loads_forgiving(result.text)
+            except LLMSchemaError as exc:
+                error = str(exc)[:500]
+        call = LLMCallRecord(
+            user_id=user_id,
+            run_id=run_id,
+            purpose=purpose,
+            provider=(result.provider if result else "") or self._provider.name,
+            routed_provider=result.routed_provider if result else None,
+            model=(result.model if result else "") or model_id,
+            tokens_in=result.tokens_in if result else 0,
+            tokens_out=result.tokens_out if result else 0,
+            latency_ms=(result.latency_ms if result else 0)
+            or int((time.perf_counter() - started) * 1000),
+            est_cost_usd=float(result.usd if result else 0.0),
+            error=error,
+        )
+        if record:
+            call = record_llm_call(call)
+        return parsed, call
+
+    def complete_json_sync(self, prompt: str, **kwargs: Any) -> tuple[Any | None, LLMCallRecord]:
+        """Blocking :meth:`complete_json` for sync call sites (threadpool routes, CLI)."""
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return asyncio.run(self.complete_json(prompt, **kwargs))
+        raise RuntimeError(
+            "complete_json_sync() cannot run inside an active event loop; await complete_json()."
         )
 
     # -------------------------------------------------------------- batching
@@ -317,7 +319,7 @@ class LLMClient:
                     error=type(last_error).__name__ if last_error else None,
                 )
             try:
-                result, event = await self._call_with_failover(
+                result = await self._call(
                     attempt_prompt,
                     model=model_id,
                     system=system or _BATCH_SYSTEM,
@@ -327,7 +329,7 @@ class LLMClient:
                     max_tokens=budget,
                 )
             except LLMError as exc:
-                # Both providers failed for this attempt: surface with the spend
+                # router0 failed for this attempt: surface with the spend
                 # accumulated so far so the caller can persist it.
                 raise LLMError(
                     str(exc),
@@ -336,8 +338,6 @@ class LLMClient:
                     provider=exc.provider,
                 ) from exc
             calls.append(result)
-            if event is not None:
-                fallback_events.append(event)
 
             if result.finish_reason == "length":
                 # The reply hit the token ceiling and is truncated (often empty
@@ -432,6 +432,7 @@ def _aggregate_usage(calls: Sequence[LLMResult], model_id: str, attempts: int) -
         usd=sum(c.usd for c in calls),
         attempts=max(attempts, len(calls)),
         fallback=any(c.fallback for c in calls),
+        routed_provider=next((c.routed_provider for c in reversed(calls) if c.routed_provider), None),
     )
 
 

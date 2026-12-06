@@ -69,7 +69,7 @@ class TriggerRunBody(BaseModel):
 
 def _connected_account(session: Session, user_id: str) -> GmailAccount:
     account = session.execute(
-        select(GmailAccount).where(GmailAccount.user_id == user_id)
+        select(GmailAccount).where(GmailAccount.user_id == user_id, GmailAccount.purpose == "primary")
     ).scalar_one_or_none()
     if account is None or account.status != GmailAccountStatus.CONNECTED:
         raise gmail_reconnect()
@@ -79,7 +79,7 @@ def _connected_account(session: Session, user_id: str) -> GmailAccount:
 def _mark_needs_reconnect(session: Session, user_id: str) -> None:
     session.execute(
         update(GmailAccount)
-        .where(GmailAccount.user_id == user_id)
+        .where(GmailAccount.user_id == user_id, GmailAccount.purpose == "primary")
         .values(status=GmailAccountStatus.NEEDS_RECONNECT)
     )
     session.commit()

@@ -43,10 +43,19 @@ class TestSignedOut:
         response = api_client.get("/api/health")
         assert response.status_code == 200
         text = response.text
-        for var in ("AGENT_NVIDIA_API_KEY", "AGENT_ROUTER0_API_KEY", "AGENT_GOOGLE_CLIENT_SECRET", "AGENT_SECRET_KEY"):
+        for var in ("AGENT_LLM_API_KEY", "INBOX0_LLM_API_KEY", "AGENT_ROUTER0_API_KEY", "AGENT_GOOGLE_CLIENT_SECRET", "AGENT_SECRET_KEY"):
             value = os.environ.get(var)
             if value:
                 assert value not in text, f"/api/health leaked {var}"
+        # .env values never reach os.environ — check the resolved settings too.
+        from config.settings import get_settings
+
+        s = get_settings()
+        for name in ("llm_api_key", "google_client_secret", "secret_key", "zer0_client_secret",
+                     "mcp_token_zer0", "mcp_token_account0"):
+            value = getattr(s, name)
+            if value:
+                assert value not in text, f"/api/health leaked {name}"
 
 
 class TestSignedIn:

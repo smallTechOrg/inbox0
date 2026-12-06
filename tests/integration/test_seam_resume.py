@@ -34,7 +34,7 @@ def interrupted_state(db_session, seeded_user, monkeypatch):
         status="interrupted",
         trigger="clean_chunk",
         chunk_limit=2,
-        interrupt_reason="NVIDIA rate limit — will resume",
+        interrupt_reason="AI provider rate limit — will resume",
     )
     db_session.add(run)
     for i, thread in enumerate(threads):

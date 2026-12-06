@@ -192,19 +192,16 @@ def _no_real_gmail_write(monkeypatch):
 
 @pytest.fixture
 def _require_llm_key():
-    """Real-LLM tests fail loudly — never silently skip — without the key."""
-    if not os.environ.get("AGENT_NVIDIA_API_KEY"):
-        # settings may load .env; check there too before failing
-        try:
-            from config.settings import get_settings
+    """Real-LLM tests fail loudly — never silently skip — without the router0 key.
 
-            s = get_settings()
-            if getattr(s, "nvidia_api_key", None) or getattr(s, "has_nvidia_key", False):
-                return
-        except Exception:
-            pass
+    Presence-only: ``Settings.has_llm_key`` resolves ``AGENT_LLM_API_KEY`` (or the
+    legacy ``INBOX0_LLM_API_KEY`` / ``AGENT_ROUTER0_API_KEY``) from env/.env.
+    """
+    from config.settings import get_settings
+
+    if not get_settings().has_llm_key:
         pytest.fail(
-            "AGENT_NVIDIA_API_KEY is not set (env/.env) — real-key tests cannot run."
+            "AGENT_LLM_API_KEY (router0) is not set (env/.env) — real-key tests cannot run."
         )
 
 
@@ -298,7 +295,7 @@ def session_cookie_for(user_id: str) -> tuple[str, str]:
 def llm_payload_capture(monkeypatch):
     """Capture every outgoing LLM HTTP request body (the privacy tripwire).
 
-    Both the NVIDIA and router0 (OpenAI-compatible) clients ride on httpx, so
+    The router0 (OpenAI-compatible) client rides on httpx, so
     wrapping ``httpx.Client.send`` / ``AsyncClient.send`` sees every payload
     that leaves the process. Tests assert the body sentinel never appears —
     and that the capture is non-empty, so a cut seam cannot pass silently.

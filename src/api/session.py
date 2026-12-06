@@ -125,7 +125,7 @@ def me(
         raise api_error(SIGNED_OUT, "Session refers to an unknown user.", 401)
 
     account = session.execute(
-        select(GmailAccount).where(GmailAccount.user_id == user_id)
+        select(GmailAccount).where(GmailAccount.user_id == user_id, GmailAccount.purpose == "primary")
     ).scalars().first()
 
     gmail = (

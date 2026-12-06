@@ -27,7 +27,89 @@ export interface Me {
   email: string
   name: string | null
   picture_url: string | null
+  /** Status of the PRIMARY mailbox (spec/api.md Phase 4). */
   gmail_status: GmailStatus
+  /** Zer0 identity — null in legacy Google sign-in mode. */
+  zer0: Zer0Identity | null
+  /** Connected mailboxes; null when the backend predates Phase 4 (no field). */
+  mailboxes: Mailbox[] | null
+}
+
+/* ── Phase 4 (cross-repo P13) — spec/api.md § Phase 4 ───────────────────── */
+
+export interface Zer0Identity {
+  tenant: string
+  sub: string
+  roles: string[]
+}
+
+export type MailboxPurpose = 'primary' | 'invoices'
+export type MailboxStatus = 'connected' | 'needs_reconnect'
+
+export interface Mailbox {
+  id: string
+  address: string
+  purpose: MailboxPurpose
+  status: MailboxStatus
+  connected_at: string | null
+  last_used_at: string | null
+}
+
+export interface InvoiceAttachment {
+  attachment_id: string
+  filename: string
+  mime: string
+  size: number
+}
+
+export interface InvoiceCandidate {
+  mailbox: string
+  message_id: string
+  thread_id: string
+  date: string | null
+  from: string
+  to: string
+  subject: string
+  direction_hint: 'sent' | 'received'
+  tier: 'rule' | 'profile' | 'llm' | 'unscreened'
+  attachments: InvoiceAttachment[]
+  body_candidate: boolean
+  email_link: string | null
+}
+
+export interface InvoiceMailboxStat {
+  address: string
+  searched: boolean
+  messages_scanned: number
+  candidates: number
+  error: string | null
+}
+
+export interface InvoiceFindResult {
+  find_id: string
+  month: string
+  window: { from: string | null; to: string | null }
+  mailboxes: InvoiceMailboxStat[]
+  candidates: InvoiceCandidate[]
+  next_page_token: string | null
+}
+
+export interface InvoiceFetchLogRow {
+  fetched_at: string | null
+  caller: string
+  act_sub: string | null
+  mailbox: string
+  subject: string
+  part: string | null
+  filename: string | null
+  mime: string | null
+  size_bytes: number | null
+  outcome: string
+  reason: string | null
+}
+
+export interface Health {
+  zer0_issuer_configured: boolean
 }
 
 export interface TopSender {

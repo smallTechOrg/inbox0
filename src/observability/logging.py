@@ -47,6 +47,11 @@ SECRET_FIELDS: frozenset[str] = frozenset(
         "state",
         "code",
         "nvidia_api_key",
+        "llm_api_key",
+        "router0_api_key",
+        "zer0_client_secret",
+        "mcp_token_zer0",
+        "mcp_token_account0",
         "langchain_api_key",
         "google_client_secret",
     }

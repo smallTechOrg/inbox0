@@ -14,8 +14,8 @@ skills — nothing workflow-related lives in this repo.
 - Email **bodies never go to any LLM** — classification uses sender/subject/headers/Gmail
   signals/snippet only (enforced by a payload-spy test).
 - Every Gmail mutation is audited before it happens and reversible per run; never delete mail.
-- LLM: NVIDIA NIM primary, automatic router0-gateway fallback (OpenAI-compatible; optional,
-  `AGENT_ROUTER0_API_KEY`), hard per-call timeouts (keys in `.env`). No other LLM vendors.
+- LLM: router0 only (OpenAI-compatible gateway, `AGENT_LLM_API_KEY`/`AGENT_LLM_BASE_URL`/`AGENT_LLM_MODEL`);
+  router0 does provider failover; hard per-call timeouts. No other LLM vendors or direct provider calls.
 - Tests run against the real LLM/API keys in `.env`; the test-isolation guard must keep the live
   Gmail account untouched — never weaken it.
 - Commit every logical unit of work; never leave the tree dirty.

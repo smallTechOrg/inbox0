@@ -51,6 +51,18 @@ def _reconcile_orphaned_runs() -> int:
     return closed
 
 
+def _purge_expired_invoice_candidates() -> int:
+    """Startup retention: drop invoice_candidates older than 7 days (spec/data.md)."""
+    from db.session import create_db_session
+    from invoices.retention import purge_expired_candidates
+
+    try:
+        with create_db_session() as session:
+            return purge_expired_candidates(session)
+    except Exception:  # noqa: BLE001 — never block startup on retention
+        return 0
+
+
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
     from db.session import init_db
@@ -59,6 +71,9 @@ async def _lifespan(app: FastAPI):
     closed = _reconcile_orphaned_runs()
     if closed:
         _log_json(event="runs.orphaned_interrupted", count=closed)
+    purged = _purge_expired_invoice_candidates()
+    if purged:
+        _log_json(event="invoice_candidates.purged", count=purged)
     yield
 
 
@@ -97,9 +112,10 @@ def _install_handlers(app: FastAPI) -> None:
 
 
 def create_app() -> FastAPI:
-    from config.settings import require_secret_key
+    from config.settings import refuse_unsafe_config, require_secret_key
 
     require_secret_key()  # fail fast, readably (FatalConfigError, exit code 78)
+    refuse_unsafe_config()  # e.g. AGENT_GMAIL_FAKE_DIR with an https AGENT_PUBLIC_URL
 
     app = FastAPI(title="Zero Inbox", version=VERSION, lifespan=_lifespan)
     _install_handlers(app)
@@ -144,9 +160,15 @@ def create_app() -> FastAPI:
             {
                 "status": "ok",
                 "version": VERSION,
-                "nvidia_key_present": s.has_nvidia_key,
-                "router0_key_present": s.has_router0_key,
                 "google_oauth_configured": s.has_google_oauth,
+                "zer0_issuer_configured": s.zer0_enabled,
+                "mcp_callers": s.mcp_callers,
+                "llm": {
+                    "provider": "router0",
+                    "model": s.llm_model,
+                    "key_present": s.has_llm_key,
+                },
+                "db": s.db_dialect,
                 # Labels go live only for promoted categories; all else dry-run.
                 "gmail_write_mode": "labels_for_promoted_categories",
             }
@@ -162,6 +184,18 @@ def create_app() -> FastAPI:
     app.include_router(audit.router)     # /api/audit*
     app.include_router(runs.router)      # /api/runs*
     app.include_router(events.router)    # /api/runs/{id}/events (SSE)
+
+    # Phase 4 (P13) routers — skeletons owned by later slices; each declares its
+    # FULL paths, so they are included with no prefix.
+    from api import invoices as invoices_api
+    from api import mailboxes
+    from mcp import server as mcp_server
+    from zer0 import login as zer0_login
+
+    app.include_router(zer0_login.router)    # /auth/zer0/*
+    app.include_router(mailboxes.router)     # /api/mailboxes*
+    app.include_router(invoices_api.router)  # /api/invoices/*
+    app.include_router(mcp_server.router)    # /mcp
 
     # Serve the built Next.js static export (pnpm --dir frontend build → frontend/out).
     # In dev the Next server on :3000 proxies /api here; the mount is for

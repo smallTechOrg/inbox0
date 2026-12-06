@@ -61,8 +61,8 @@ load_chunk → finalize                 # empty chunk
   `ClassifierView`s. Output: strict JSON list of `{thread_id, category, confidence,
   reason}`; unparseable entries → `needs_review` with reason "classifier output
   invalid", never a crash.
-- Provider: NVIDIA; on timeout (30s hard)/429/error → router0 for this batch, emit
-  `fallback` event; next batch tries NVIDIA first again.
+- Provider: router0 only (`AGENT_LLM_MODEL`, default `claude-haiku-5-5`); router0 does the provider
+  failover, 30s hard timeout; a router0 failure interrupts the run resumably (no client-side `fallback` event).
 
 ## Assembly
 

@@ -116,7 +116,9 @@ class ClassifyOutcome:
 
     results: list[dict[str, Any]] = field(default_factory=list)
     missing_ids: list[str] = field(default_factory=list)
-    provider: str = "nvidia"
+    provider: str = "router0"
+    #: Upstream router0 routed the call to (X-Router0-Provider), when reported.
+    routed_provider: str | None = None
     model: str = ""
     tokens_in: int = 0
     tokens_out: int = 0

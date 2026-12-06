@@ -12,7 +12,7 @@ FastAPI backend (:8001)
    ├─ Triage runner: LangGraph graph (spec/agent.md), one run at a time per user
    ├─ Event bus: per-run SSE stream (feed + progress + cost ticker)
    └─ SQLite (./data/agent.db) — all state, keyed by user_id
-LLM: NVIDIA NIM (primary) → router0 gateway (automatic fallback), hard timeouts
+LLM: router0 gateway only (router0 does provider failover), hard timeouts
 Observability: LangSmith tracing + structured JSON logs (stdout)
 ```
 
@@ -28,12 +28,12 @@ Observability: LangSmith tracing + structured JSON logs (stdout)
   mutation goes through one choke point that (a) writes the audit row first,
   (b) refuses any op that is not `add_label`/`remove_label`/`remove_INBOX`, and
   (c) honors the test-isolation guard (below).
-- **`src/llm/`** — one `classify_batch()` client. Primary NVIDIA NIM
-  (OpenAI-compatible); on error, HTTP 429, or timeout it fails over to the router0
-  gateway (OpenAI-compatible, optional) for the current batch and probes NVIDIA again on the next batch (prefer returning to
-  primary). Hard per-call timeout (`AGENT_LLM_TIMEOUT_SECONDS`, default 30s) —
-  a stalled provider is impossible by construction. Records every call (provider,
-  model, tokens, latency, est. cost, fallback flag) to `llm_calls`.
+- **`src/llm/`** — one router0 client (`classify_batch()` for triage,
+  `complete_json()` for the invoice finder). router0 is OpenAI-compatible and does
+  the provider failover itself (see § LLM (Phase 4 / P13 change)). Hard per-call
+  timeout (`AGENT_LLM_TIMEOUT_SECONDS`, default 30s) — a stalled provider is
+  impossible by construction. Records every call (provider, routed provider,
+  purpose, model, tokens, latency, est. cost) to `llm_calls`.
 - **`src/graph/`** — the LangGraph triage graph. See spec/agent.md.
 - **`src/events/`** — in-process per-run event bus; events are also persisted as
   `run_events` rows so a reconnecting browser replays the feed.
@@ -121,7 +121,7 @@ failover that the NVIDIA-primary/router0-fallback client did; the direct NVIDIA 
 one release. `llm_calls.provider` = `router0` with the routed provider from `X-Router0-Provider` in a new
 `routed_provider` column. Hard timeout (`AGENT_LLM_TIMEOUT_SECONDS`) unchanged.
 > **Assumed:** the user's "all AI calls via router0" decision supersedes the NVIDIA-primary design and the roadmap
-> success criterion about an NVIDIA outage; `CLAUDE.md`'s LLM hard rule needs the same update (not a spec file).
+> success criterion about an NVIDIA outage; `CLAUDE.md`'s LLM hard rule carries the same update.
 
 ## Deployment (Phase 5 / cross-repo P15)
 
@@ -191,8 +191,7 @@ arguments, so a call can only reach the asking person's own mailboxes.
 |---|---|
 | Language | Python 3.12+ (backend), TypeScript (frontend) |
 | Agent framework | LangGraph |
-| LLM primary | NVIDIA NIM — `AGENT_NVIDIA_API_KEY/BASE_URL/DEFAULT_MODEL` (default `nvidia/nemotron-3-nano-30b-a3b`) |
-| LLM fallback | router0 (smallTech's OpenAI-compatible LLM gateway) — `AGENT_ROUTER0_API_KEY` (empty = no fallback), `AGENT_ROUTER0_BASE_URL=https://api.router0.smalltech.in/v1`, `AGENT_ROUTER0_FALLBACK_MODEL=claude-haiku-5-5` |
+| LLM | router0 only (smallTech's OpenAI-compatible LLM gateway; does provider failover) — `AGENT_LLM_API_KEY`, `AGENT_LLM_BASE_URL=https://api.router0.smalltech.in/v1`, `AGENT_LLM_MODEL=claude-haiku-5-5` (legacy `AGENT_ROUTER0_*` read as fallbacks for one release) |
 | Backend | FastAPI + uvicorn, port 8001 (`PORT`/`AGENT_PORT`) |
 | Database | SQLite via SQLAlchemy 2.x (`sqlite:///./data/agent.db`); Postgres migration path documented in Phase 3 (`docs/postgres-migration.md`) — schema uses only Postgres-compatible types |
 | Frontend | Next.js 15 + React 19, dev port 3000, `/api` proxied to backend |
