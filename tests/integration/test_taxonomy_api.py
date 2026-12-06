@@ -24,6 +24,7 @@ BOB = "test-user-bob"
 
 SEED_NAMES = [
     "Finance",
+    "Invoices",
     "Newsletters",
     "Notifications",
     "Personal",
@@ -80,6 +81,13 @@ def sign_in(taxonomy_app):
 
     def _sign_in(user_id: str) -> None:
         from api import taxonomy
+        from db.models import User
+
+        # A signed-in user exists (Postgres enforces categories.user_id → users.id).
+        with _db() as session:
+            if session.get(User, user_id) is None:
+                session.add(User(id=user_id, email=f"{user_id}@example.com"))
+                session.commit()
 
         taxonomy_app.dependency_overrides[taxonomy.current_user_id] = lambda: user_id
 
@@ -128,13 +136,13 @@ class TestSeedAndList:
         # gmail labels are created lazily — none yet.
         assert all(c["gmail_label_id"] is None for c in cats)
         # DB state: the rows really exist.
-        assert len(_categories(ALICE)) == 7
+        assert len(_categories(ALICE)) == 8
 
     def test_get_is_idempotent(self, client, sign_in):
         sign_in(ALICE)
         client.get("/api/taxonomy")
         res = client.get("/api/taxonomy")
-        assert len(res.json()["data"]["categories"]) == 7
+        assert len(res.json()["data"]["categories"]) == 8
 
 
 class TestCrud:
@@ -154,7 +162,7 @@ class TestCrud:
         assert cat["is_needs_review"] is False
         row = next(r for r in _categories(ALICE) if r.id == cat["id"])
         assert row.rule == "label_and_archive"
-        assert row.position == 7  # appended after the 7 seeds
+        assert row.position == 8  # appended after the 8 seeds
 
         # rename + description edit
         res = client.patch(
@@ -245,9 +253,11 @@ def _decide_with(user_id: str, category_id: str) -> None:
     from db.models import Run, ThreadDecision, User
 
     with _db() as session:
-        session.add(User(id=user_id, email=f"{user_id}@example.com"))
+        if session.get(User, user_id) is None:  # sign_in() already created it
+            session.add(User(id=user_id, email=f"{user_id}@example.com"))
         run = Run(id=f"{user_id}-run", user_id=user_id, status="completed")
         session.add(run)
+        session.flush()  # parents first: Postgres enforces the FKs
         session.add(
             ThreadDecision(
                 id=f"{user_id}-dec",

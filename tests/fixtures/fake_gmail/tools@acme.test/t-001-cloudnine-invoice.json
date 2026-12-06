@@ -1,0 +1,21 @@
+{
+  "thread_id": "th-t-001",
+  "labels": [
+    "INBOX",
+    "CATEGORY_UPDATES"
+  ],
+  "date": "2026-11-03T10:15:00+05:30",
+  "from": "Cloudnine Billing <billing@cloudnine.test>",
+  "to": "tools@acme.test",
+  "subject": "Invoice INV-7781 for November 2026",
+  "snippet": "Please find attached invoice INV-7781 for your Cloudnine server plan. Amount due INR 23,600.00.",
+  "text": "Invoice INV-7781 attached. Amount due INR 23,600.00.",
+  "attachments": [
+    {
+      "part_id": "2",
+      "filename": "INV-7781.pdf",
+      "mime": "application/pdf",
+      "file": "INV-7781.pdf"
+    }
+  ]
+}

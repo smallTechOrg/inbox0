@@ -1,0 +1,28 @@
+{
+  "mailboxes": {
+    "tools@acme.test": 5,
+    "admin@acme.test": 2
+  },
+  "subjects": [
+    "Invoice INV-7781 for November 2026",
+    "Payment received — your receipt for order SP-55120",
+    "Your Hostly subscription charges for November 2026",
+    "Your shipment booking R-3321",
+    "Invoice INV-7790 — November bandwidth overage",
+    "Tax Invoice ACME/2026-27/118 — November supplies",
+    "Bill for office cleaning — November 2026"
+  ],
+  "message_ids": {
+    "tools@acme.test": [
+      "t-001-cloudnine-invoice",
+      "t-002-swiftpay-receipt",
+      "t-004-hostly-charges",
+      "t-008-courier-receipt",
+      "t-009-cloudnine-late-invoice"
+    ],
+    "admin@acme.test": [
+      "a-001-sales-invoice-sent",
+      "a-002-cleaning-bill"
+    ]
+  }
+}

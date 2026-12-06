@@ -65,6 +65,9 @@ class TriageDeps:
     update_run: Callable[..., None]
     #: LLM batch size (≤25 per spec)
     batch_size: int = 25
+    #: (user_id) -> sender addresses with ≥ SENDER_HISTORY_THRESHOLD non-undone
+    #: Invoices decisions (finance-invoices-label sender-history tier)
+    invoice_senders: Callable[[str], set[str]] = lambda _user_id: set()
 
 
 # ------------------------------------------------------------------ helpers
@@ -111,6 +114,21 @@ def _needs_review_category(taxonomy: Sequence[TaxonomyEntry]) -> TaxonomyEntry:
     raise RuntimeError("taxonomy has no 'Needs review' category — reseed categories")
 
 
+def _invoices_category(taxonomy: Sequence[TaxonomyEntry]) -> TaxonomyEntry | None:
+    from tools.invoices import INVOICES_LABEL
+
+    return next((t for t in taxonomy if t.gmail_label_name == INVOICES_LABEL), None)
+
+
+def _invoices_fallback(taxonomy: Sequence[TaxonomyEntry],
+                       invoices: TaxonomyEntry) -> TaxonomyEntry:
+    """Where a non-qualifying Invoices pick goes: its parent (Finance)."""
+    parent = next((t for t in taxonomy if t.id == invoices.parent_id), None)
+    if parent is None:
+        parent = next((t for t in taxonomy if t.name.lower() == "finance"), None)
+    return parent or _needs_review_category(taxonomy)
+
+
 def _decision_from_result(result: dict[str, Any], view: ClassifierView,
                           taxonomy: Sequence[TaxonomyEntry]) -> Decision:
     by_name = {t.name.strip().lower(): t for t in taxonomy}
@@ -126,6 +144,14 @@ def _decision_from_result(result: dict[str, Any], view: ClassifierView,
         entry = _needs_review_category(taxonomy)
         reason = f"{INVALID_OUTPUT_REASON}: unknown category {raw_name!r}"
         confidence = 0.0
+    invoices = _invoices_category(taxonomy)
+    if invoices is not None and entry.id == invoices.id:
+        from tools.invoices import qualifies
+
+        if not qualifies(view):
+            # Contract: Finance/Invoices only ever marks threads with a PDF/image.
+            entry = _invoices_fallback(taxonomy, invoices)
+            reason = f"{reason} (no PDF/image attachment — filed as {entry.name})"
     needs_review = confidence < CONFIDENCE_REVIEW_THRESHOLD
     return Decision(
         thread_id=view.thread_id,
@@ -193,8 +219,55 @@ def make_nodes(deps: TriageDeps) -> dict[str, Callable[[RunState], dict[str, Any
         return update
 
     def match_profiles(state: RunState) -> dict[str, Any]:
-        # Phase 1 pass-through; Phase 2 decides threads via sender_profiles here.
-        return {}
+        """Deterministic tiers before any LLM call (finance-invoices-label):
+        (1) invoice rule, (2) invoice sender history. Decided threads leave the
+        LLM batches entirely."""
+        from tools.invoices import history_match, rule_match
+
+        taxonomy = deps.load_taxonomy(state["user_id"])
+        invoices = _invoices_category(taxonomy)
+        views = [v for batch in state.get("batches", []) for v in batch]
+        if invoices is None or not views:
+            return {}
+        senders = {s.lower() for s in (deps.invoice_senders(state["user_id"]) or set())}
+        decisions = list(state.get("decisions", []))
+        counts = dict(state.get("counts", {}))
+        remaining: list[ClassifierView] = []
+        for view in views:
+            reason = rule_match(view)
+            source = "rule"
+            if reason is None:
+                reason = history_match(view, senders)
+                source = "profile"
+            if reason is None:
+                remaining.append(view)
+                continue
+            decision = Decision(
+                thread_id=view.thread_id,
+                category_id=invoices.id,
+                category_name=invoices.name,
+                confidence=1.0,
+                reason=reason,
+                needs_review=False,
+                subject=view.subject,
+                sender=view.sender_address,
+                source=source,
+            )
+            deps.save_decision(state["user_id"], state["run_id"], decision)
+            decisions.append(decision)
+            counts[invoices.name] = counts.get(invoices.name, 0) + 1
+            tier = "invoice rule" if source == "rule" else "sender history"
+            _emit(deps, state, "decision",
+                  f"Filing '{_short(view.subject)}' from "
+                  f"{view.sender_address or 'unknown sender'} → {invoices.name} "
+                  f"({tier} — no LLM call)",
+                  {"thread_id": view.thread_id, "category": invoices.name,
+                   "confidence": 1.0, "reason": reason, "needs_review": False,
+                   "source": source})
+        batch = max(1, int(deps.batch_size))
+        batches = [remaining[i : i + batch] for i in range(0, len(remaining), batch)]
+        return {"decisions": decisions, "counts": counts, "batches": batches,
+                "batch_index": 0}
 
     def classify_batch(state: RunState) -> dict[str, Any]:
         batches = state.get("batches", [])
@@ -246,7 +319,7 @@ def make_nodes(deps: TriageDeps) -> dict[str, Callable[[RunState], dict[str, Any
         if outcome.was_fallback:
             _emit(deps, state, "fallback",
                   outcome.fallback_reason
-                  or "NVIDIA was unavailable — switched to router0 for this batch.",
+                  or "The AI provider was unavailable — switched providers for this batch.",
                   {"provider": outcome.provider, "model": outcome.model})
         _emit(deps, state, "cost_tick",
               f"LLM calls: {cost.calls} · tokens {cost.tokens_in}/{cost.tokens_out} · "
@@ -280,9 +353,10 @@ def make_nodes(deps: TriageDeps) -> dict[str, Callable[[RunState], dict[str, Any
             # (spec/capabilities/live-activity-feed.md) — a resume that skips
             # an already-audited mutation emits nothing for it.
             # Always: the category label. The choke point audits before Gmail.
+            label = entry.label if entry else label_for(decision.category_name)
             if deps.apply_mutation(
                 state["user_id"], state["run_id"], decision.thread_id,
-                "add_label", label_for(decision.category_name), decision.reason,
+                "add_label", label, decision.reason,
             ):
                 sentence = f"Filed '{_short(decision.subject)}' → {decision.category_name}"
                 if archived:
@@ -300,7 +374,7 @@ def make_nodes(deps: TriageDeps) -> dict[str, Callable[[RunState], dict[str, Any
                 needs_review = _needs_review_category(taxonomy)
                 if deps.apply_mutation(
                     state["user_id"], state["run_id"], decision.thread_id,
-                    "add_label", label_for(needs_review.name),
+                    "add_label", needs_review.label,
                     f"low confidence ({decision.confidence:.0%})",
                 ):
                     _emit(deps, state, "action",

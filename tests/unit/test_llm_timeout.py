@@ -1,9 +1,8 @@
 """Hard timeouts: a stalled provider is impossible by construction.
 
-The old build hung on NVIDIA — a slowly-streaming model ran far past the httpx
-read timeout. These tests stall the transport at the SDK boundary and assert the
-`asyncio.wait_for` deadline cuts the call off within budget, and that a stalled
-primary fails over to the fallback.
+An earlier build hung on a provider — a slowly-streaming model ran far past the
+httpx read timeout. These tests stall the transport at the SDK boundary and
+assert the `asyncio.wait_for` deadline cuts the router0 call off within budget.
 """
 
 from __future__ import annotations
@@ -14,8 +13,7 @@ import time
 import pytest
 
 from llm.client import LLMClient
-from llm.providers.base import LLMError, LLMResult
-from llm.providers.nvidia import NvidiaProvider
+from llm.providers.base import LLMError
 from llm.providers.router0 import Router0Provider
 
 
@@ -29,24 +27,14 @@ class _StallingClient:
         completions = _StallingCompletions()
 
 
-def _stalling_nvidia(timeout_s: float = 0.2) -> NvidiaProvider:
-    return NvidiaProvider(
+def _stalling_router0(timeout_s: float = 0.2) -> Router0Provider:
+    return Router0Provider(
         api_key="test-key",
-        base_url="https://example.invalid/v1",
-        default_model="nvidia/nemotron-3-nano-30b-a3b",
+        default_model="claude-haiku-5-5",
         timeout_s=timeout_s,
         max_retries=1,
         client=_StallingClient(),
     )
-
-
-@pytest.mark.timeout(10)
-async def test_a_stalled_nvidia_call_is_cut_off_at_the_hard_deadline():
-    provider = _stalling_nvidia(timeout_s=0.2)
-    started = time.monotonic()
-    with pytest.raises(LLMError, match="TimeoutError"):
-        await provider.call_model("hello", max_tokens=16)
-    assert time.monotonic() - started < 5.0, "the hard deadline must bound wall-clock time"
 
 
 @pytest.mark.timeout(10)
@@ -65,24 +53,14 @@ async def test_a_stalled_router0_call_is_cut_off_at_the_hard_deadline():
 
 
 @pytest.mark.timeout(10)
-async def test_a_stalled_primary_fails_over_to_the_fallback():
-    class _InstantFallback:
-        name = "router0"
-        default_model = "claude-haiku-5-5"
-
-        async def call_model(self, prompt, **kwargs):
-            return LLMResult(text="PONG", model=self.default_model, provider="router0")
-
-    client = LLMClient(primary=_stalling_nvidia(0.2), fallback=_InstantFallback())
+async def test_a_stalled_router0_batch_fails_fast_through_the_client():
+    client = LLMClient(_stalling_router0(0.2))
     started = time.monotonic()
-    result = await client.call_model("ping", max_tokens=8)
-    assert result.text == "PONG"
-    assert result.fallback is True
+    with pytest.raises(LLMError):
+        await client.call_model("ping", max_tokens=8)
     assert time.monotonic() - started < 5.0
 
 
 def test_missing_api_key_fails_fast_with_the_env_var_name():
-    with pytest.raises(LLMError, match="AGENT_NVIDIA_API_KEY"):
-        NvidiaProvider(api_key="", base_url="x", default_model="m")
-    with pytest.raises(LLMError, match="AGENT_ROUTER0_API_KEY"):
+    with pytest.raises(LLMError, match="AGENT_LLM_API_KEY"):
         Router0Provider(api_key="", default_model="m")

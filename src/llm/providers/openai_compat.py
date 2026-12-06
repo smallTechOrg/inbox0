@@ -1,16 +1,18 @@
 """Shared OpenAI-compatible chat provider.
 
-Both NVIDIA NIM and the router0 gateway expose OpenAI-compatible
-chat-completions endpoints, so one wrapper serves both, with:
+The router0 gateway exposes an OpenAI-compatible chat-completions endpoint;
+this wrapper serves it with:
 
 * a **per-call swappable model id** (never hardcoded — the default comes from
   settings and any call may override it),
 * a **hard wall-clock deadline per attempt** (``asyncio.wait_for``) — httpx read
   timeouts are per socket read, so a slowly-streaming model can run far past a
   plain float timeout; the outer deadline bounds total elapsed time. A stalled
-  provider is impossible by construction (the old build hung on NVIDIA).
-* bounded exponential-backoff retries (small — the failover client owns the
-  bigger safety net: NVIDIA → router0),
+  provider is impossible by construction (an earlier build hung on a provider).
+* bounded exponential-backoff retries (small — router0 itself does the
+  provider failover behind the gateway),
+* the routed upstream provider captured from the ``X-Router0-Provider``
+  response header (``LLMResult.routed_provider``),
 * the process-wide outbound throttle (``llm.throttle``) on every request,
 * token + cost accounting returned on every call.
 """
@@ -39,6 +41,25 @@ DEFAULT_TIMEOUT_S = 30.0
 DEFAULT_MAX_RETRIES = 2
 CONNECT_TIMEOUT_S = 10.0
 _RETRY_STATUS = {408, 409, 425, 429, 500, 502, 503, 504}
+#: router0 names the upstream provider that actually served the call here.
+ROUTED_PROVIDER_HEADER = "x-router0-provider"
+
+
+def _header(headers: Any, name: str) -> str | None:
+    """Case-insensitive header read from an httpx.Headers or a plain mapping."""
+    if not headers:
+        return None
+    try:
+        value = headers.get(name)
+    except Exception:  # noqa: BLE001 — headers are best-effort metadata
+        value = None
+    if value is None and hasattr(headers, "items"):
+        for key, val in headers.items():
+            if str(key).lower() == name:
+                value = val
+                break
+    value = (str(value).strip() if value is not None else "")[:64]
+    return value or None
 
 
 class OpenAICompatProvider:
@@ -46,7 +67,9 @@ class OpenAICompatProvider:
 
     #: Human/provider name used in accounting rows and fallback events.
     provider_name = "openai-compat"
-    #: Whether this endpoint understands Nemotron's ``chat_template_kwargs``.
+    #: Whether ``temperature`` is sent (current Claude models behind router0 reject it).
+    sends_temperature = True
+    #: Whether this endpoint understands a ``chat_template_kwargs`` thinking toggle.
     supports_thinking_toggle = False
 
     def __init__(
@@ -74,6 +97,8 @@ class OpenAICompatProvider:
         self._default_model = default_model
         self._timeout_s = float(timeout_s)
         self._max_retries = max(1, int(max_retries))
+        #: Set once the endpoint rejects a json_schema response_format (HTTP 400).
+        self._schema_rejected = False
         self._log = get_logger(f"llm.{self.provider_name}")
         # `max_retries=0`: retries are owned here so backoff and logging are ours.
         # The httpx.Timeout caps connect/read/write/pool individually; the true
@@ -112,9 +137,10 @@ class OpenAICompatProvider:
         kwargs: dict[str, Any] = {
             "model": model_id,
             "messages": messages,
-            "temperature": temperature,
             "max_tokens": max_tokens,
         }
+        if self.sends_temperature:
+            kwargs["temperature"] = temperature
         if json_schema is not None:
             kwargs["response_format"] = {
                 "type": "json_schema",
@@ -156,7 +182,7 @@ class OpenAICompatProvider:
         )
 
         started = time.monotonic()
-        response, attempts = await self._request_with_retries(kwargs)
+        response, attempts, headers = await self._request_with_retries(kwargs)
         latency_ms = int((time.monotonic() - started) * 1000)
 
         choice = response.choices[0]
@@ -180,12 +206,35 @@ class OpenAICompatProvider:
             usd=estimate_cost_usd(model_id, tokens_in, tokens_out),
             attempts=attempts,
             finish_reason=getattr(choice, "finish_reason", None),
+            routed_provider=_header(headers, ROUTED_PROVIDER_HEADER),
         )
 
-    async def _request_with_retries(self, kwargs: dict[str, Any]) -> tuple[Any, int]:
+    async def _create(self, kwargs: dict[str, Any]) -> tuple[Any, Any]:
+        """One request → ``(parsed_response, headers)``.
+
+        Uses the SDK's raw-response API when available so the gateway's
+        ``X-Router0-Provider`` header is readable; injected test clients that only
+        expose ``chat.completions.create`` still work (headers = ``{}``).
+        """
+        completions = self._client.chat.completions
+        raw_api = getattr(completions, "with_raw_response", None)
+        if raw_api is not None and hasattr(raw_api, "create"):
+            raw = await raw_api.create(**kwargs)
+            if hasattr(raw, "parse"):
+                return raw.parse(), getattr(raw, "headers", {}) or {}
+            return raw, {}
+        return await completions.create(**kwargs), {}
+
+    async def _request_with_retries(self, kwargs: dict[str, Any]) -> tuple[Any, int, Any]:
         last_exc: Exception | None = None
         stripped_schema = False
-        for attempt in range(1, self._max_retries + 1):
+        if self._schema_rejected and "response_format" in kwargs:
+            # This endpoint already refused our json_schema once: skip the 400.
+            kwargs = {k: v for k, v in kwargs.items() if k != "response_format"}
+            stripped_schema = True
+        attempt = 0
+        while attempt < self._max_retries:
+            attempt += 1
             try:
                 # The process-wide bucket gates EVERY outbound request — first
                 # attempts and retries alike. Waiting is not a failure and is
@@ -194,12 +243,12 @@ class OpenAICompatProvider:
                 # The wait_for deadline bounds total wall-clock per attempt.
                 # httpx's read timeout alone is per socket read, so a model that
                 # streams tokens slowly could otherwise run 2-3x past the budget
-                # (observed: 215s calls against a 90s timeout on NVIDIA).
-                response = await asyncio.wait_for(
-                    self._client.chat.completions.create(**kwargs),
+                # (observed: 215s calls against a 90s timeout).
+                response, headers = await asyncio.wait_for(
+                    self._create(kwargs),
                     timeout=self._timeout_s,
                 )
-                return response, attempt
+                return response, attempt, headers
             except (TimeoutError, APITimeoutError, APIConnectionError, RateLimitError) as exc:
                 last_exc = exc
             except APIStatusError as exc:
@@ -211,9 +260,18 @@ class OpenAICompatProvider:
                     # Some OpenAI-compat endpoints reject json_schema response
                     # formats. Drop it once and rely on the prompt + the client's
                     # schema validation — never on the endpoint's grammar.
+                    # The strip is a request fix, not a retry: it costs no attempt
+                    # and no backoff, and is remembered for this provider.
                     kwargs = {k: v for k, v in kwargs.items() if k != "response_format"}
                     stripped_schema = True
-                    last_exc = exc
+                    self._schema_rejected = True
+                    self._log.info(
+                        "llm.json_schema_rejected",
+                        provider=self.provider_name,
+                        model=kwargs.get("model"),
+                    )
+                    attempt -= 1
+                    continue
                 elif exc.status_code not in _RETRY_STATUS:
                     raise LLMError(
                         f"{self.provider_name} call failed ({exc.status_code}) for model "

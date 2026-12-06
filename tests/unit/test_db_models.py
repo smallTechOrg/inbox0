@@ -33,6 +33,10 @@ EXPECTED_TABLES = {
     "llm_calls",
     "sender_profiles",
     "inbox_snapshots",
+    # Phase 4 (migration 0003)
+    "invoice_find_runs",
+    "invoice_candidates",
+    "document_fetches",
 }
 
 
@@ -241,8 +245,8 @@ class TestMultiUserIsolationShape:
                     LlmCall(
                         user_id=user.id,
                         run_id=run.id,
-                        provider="nvidia",
-                        model="nvidia/nemotron-3-nano-30b-a3b",
+                        provider="router0",
+                        model="claude-haiku-5-5",
                         tokens_in=100,
                         tokens_out=20,
                     ),

@@ -1,7 +1,8 @@
 """Default-taxonomy seeding (spec/capabilities/taxonomy-management.md).
 
-    Seed defaults on first sign-in: Finance, Newsletters, Notifications,
-    Personal, Shopping, Travel, Needs review.
+    Seed defaults on first sign-in: Finance (+ sub-category Invoices, Gmail
+    label ``Finance/Invoices`` — finance-invoices-label), Newsletters,
+    Notifications, Personal, Shopping, Travel, Needs review.
 
 Each category carries a per-category ``rule`` — ``label_only`` or
 ``label_and_archive`` (Newsletters auto-archive by default; Finance label-only
@@ -41,6 +42,15 @@ DEFAULT_TAXONOMY: list[dict] = [
         "rule": "label_only",
         "description": "Bank statements, bills, invoices, payment confirmations, "
         "tax and billing mail. Stays in the inbox: label only.",
+    },
+    {
+        "name": "Invoices",
+        "parent": "Finance",
+        "gmail_label_name": "Finance/Invoices",
+        "rule": "label_only",
+        "description": "Threads carrying an invoice, bill, receipt or tax-document "
+        "attachment (PDF/image): vendor invoices, SaaS receipts, GST invoices, TDS "
+        "certificates. Label only — read by account0.",
     },
     {
         "name": "Newsletters",
@@ -98,18 +108,23 @@ def ensure_default_taxonomy(session: Session, user_id: str) -> int:
     ).scalars().all()
 
     if not existing:
+        by_name: dict = {}
         for position, spec in enumerate(DEFAULT_TAXONOMY):
-            session.add(
-                Category(
-                    user_id=user_id,
-                    name=spec["name"],
-                    description=spec["description"],
-                    rule=spec["rule"],
-                    is_needs_review=spec["name"] == NEEDS_REVIEW_NAME,
-                    position=position,
-                )
+            parent = by_name.get(spec.get("parent", ""))
+            cat = Category(
+                user_id=user_id,
+                name=spec["name"],
+                description=spec["description"],
+                rule=spec["rule"],
+                is_needs_review=spec["name"] == NEEDS_REVIEW_NAME,
+                position=position,
+                parent_id=parent.id if parent is not None else None,
+                gmail_label_name=spec.get("gmail_label_name"),
+                auto_apply=False,
             )
-        session.flush()
+            session.add(cat)
+            session.flush()  # the parent's id is needed by its sub-categories
+            by_name[cat.name] = cat
         return len(DEFAULT_TAXONOMY)
 
     if not any(c.is_needs_review for c in existing):

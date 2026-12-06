@@ -1,0 +1,19 @@
+{
+  "thread_id": "th-t-006",
+  "labels": [
+    "SPAM"
+  ],
+  "date": "2026-11-09T02:00:00+05:30",
+  "from": "Accounts Dept <pay-now@scam.test>",
+  "to": "tools@acme.test",
+  "subject": "Invoice #99812 overdue — pay immediately",
+  "snippet": "Your invoice is overdue. Open the attachment.",
+  "attachments": [
+    {
+      "part_id": "2",
+      "filename": "invoice-99812.pdf",
+      "mime": "application/pdf",
+      "file": "invoice-99812.pdf"
+    }
+  ]
+}

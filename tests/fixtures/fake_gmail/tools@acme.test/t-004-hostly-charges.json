@@ -1,0 +1,20 @@
+{
+  "thread_id": "th-t-004",
+  "labels": [
+    "INBOX"
+  ],
+  "date": "2026-11-05T08:30:00+05:30",
+  "from": "Hostly Accounts <accounts@hostly.test>",
+  "to": "tools@acme.test",
+  "subject": "Your Hostly subscription charges for November 2026",
+  "snippet": "Amount payable INR 4,720.00 (incl. 18% tax) for your November subscription, due 15 Dec 2026.",
+  "text": "Your November subscription charges are attached. Amount payable INR 4,720.00.",
+  "attachments": [
+    {
+      "part_id": "2",
+      "filename": "HST-2026-11-0042.pdf",
+      "mime": "application/pdf",
+      "file": "HST-2026-11-0042.pdf"
+    }
+  ]
+}

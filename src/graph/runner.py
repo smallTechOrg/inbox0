@@ -16,7 +16,7 @@ spec/roadmap.md Phase-1 slices:
 - ``events.publish_run_event(db, user_id=, run_id=, type=, sentence=,
   detail=)`` (runs-undo-api): persist the run_events row, then emit on the bus.
 - ``llm.get_llm_client().classify_batch(...)`` (llm-provider): one batched
-  call, NVIDIA → router0 fallback inside, hard timeout, cost accounting.
+  call to router0 (router0 does provider failover), hard timeout, cost accounting.
 """
 
 from __future__ import annotations
@@ -134,6 +134,7 @@ def _pending_decisions(user_id: str) -> list[Decision]:
                 needs_review=d.needs_review,
                 subject=d.subject,
                 sender=d.sender,
+                source=d.source or "llm",
             )
             for d, name in rows
             if d.gmail_thread_id not in mutated
@@ -158,6 +159,8 @@ def _load_taxonomy(user_id: str) -> list[TaxonomyEntry]:
                 description=c.description or "",
                 rule=c.rule,
                 is_needs_review=bool(c.is_needs_review),
+                gmail_label_name=c.gmail_label_name,
+                parent_id=c.parent_id,
             )
             for c in rows
         ]
@@ -187,7 +190,7 @@ def _save_decision(user_id: str, run_id: str, decision: Decision) -> None:
             existing.reason = decision.reason
             existing.needs_review = decision.needs_review
             existing.undone = False
-            existing.source = "llm"
+            existing.source = decision.source
             return
         db.add(
             ThreadDecision(
@@ -201,9 +204,32 @@ def _save_decision(user_id: str, run_id: str, decision: Decision) -> None:
                 confidence=decision.confidence,
                 reason=decision.reason,
                 needs_review=decision.needs_review,
-                source="llm",
+                source=decision.source,
             )
         )
+
+
+def _invoice_senders(user_id: str) -> set[str]:
+    """Senders with ≥ SENDER_HISTORY_THRESHOLD non-undone Invoices decisions."""
+    from sqlalchemy import func
+
+    from db.models import Category, ThreadDecision
+    from db.session import create_db_session
+    from tools.invoices import INVOICES_LABEL, SENDER_HISTORY_THRESHOLD
+
+    with create_db_session() as db:
+        rows = (
+            db.query(func.lower(ThreadDecision.sender), func.count(ThreadDecision.id))
+            .join(Category, ThreadDecision.category_id == Category.id)
+            .filter(
+                ThreadDecision.user_id == user_id,
+                ThreadDecision.undone == False,  # noqa: E712
+                Category.gmail_label_name == INVOICES_LABEL,
+            )
+            .group_by(func.lower(ThreadDecision.sender))
+            .all()
+        )
+        return {r[0] for r in rows if r[0] and r[1] >= SENDER_HISTORY_THRESHOLD}
 
 
 def _apply_mutation(user_id: str, run_id: str, gmail_thread_id: str,
@@ -268,8 +294,8 @@ def _update_run(run_id: str, **fields: Any) -> None:
 
 def _classify(views: Sequence[ClassifierView],
               taxonomy: Sequence[TaxonomyEntry]) -> ClassifyOutcome:
-    """One batched LLM call via src/llm (NVIDIA → router0 fallback + hard timeout
-    live in that layer). Adapts BatchClassification → ClassifyOutcome."""
+    """One batched LLM call via src/llm (router0 only; hard timeout lives in that
+    layer). Adapts BatchClassification → ClassifyOutcome."""
     from llm import get_llm_client
 
     client = get_llm_client()
@@ -290,7 +316,8 @@ def _classify(views: Sequence[ClassifierView],
         missing_ids=list(batch.missing_ids)
         + [str(e.get("raw", {}).get("thread_id", "")) for e in batch.invalid
            if isinstance(e.get("raw"), dict)],
-        provider=(getattr(usage, "provider", "") or "nvidia") if usage else "nvidia",
+        provider=(getattr(usage, "provider", "") or "router0") if usage else "router0",
+        routed_provider=getattr(usage, "routed_provider", None) if usage else None,
         model=(usage.model if usage else "") or "",
         tokens_in=(usage.tokens_in if usage else 0) or 0,
         tokens_out=(usage.tokens_out if usage else 0) or 0,
@@ -316,23 +343,23 @@ def _with_llm_ledger(deps: TriageDeps, *, user_id: str, run_id: str) -> TriageDe
                  taxonomy: Sequence[TaxonomyEntry]) -> ClassifyOutcome:
         outcome = inner(views, taxonomy)
         try:
-            from db.models import LlmCall
-            from db.session import create_db_session
+            from llm.ledger import PURPOSE_TRIAGE, LLMCallRecord, record_llm_call
 
-            with create_db_session() as db:
-                db.add(
-                    LlmCall(
-                        user_id=user_id,
-                        run_id=run_id,
-                        provider=outcome.provider,
-                        model=outcome.model,
-                        tokens_in=outcome.tokens_in,
-                        tokens_out=outcome.tokens_out,
-                        latency_ms=outcome.latency_ms,
-                        est_cost_usd=outcome.est_cost_usd,
-                        was_fallback=outcome.was_fallback,
-                    )
+            record_llm_call(
+                LLMCallRecord(
+                    user_id=user_id,
+                    run_id=run_id,
+                    purpose=PURPOSE_TRIAGE,
+                    provider=outcome.provider,
+                    routed_provider=outcome.routed_provider,
+                    model=outcome.model,
+                    tokens_in=outcome.tokens_in,
+                    tokens_out=outcome.tokens_out,
+                    latency_ms=outcome.latency_ms,
+                    est_cost_usd=outcome.est_cost_usd,
+                    was_fallback=outcome.was_fallback,
                 )
+            )
         except Exception:  # noqa: BLE001 — the ledger never fails a run
             _log.warning("llm_calls ledger write failed run=%s", run_id, exc_info=True)
         return outcome
@@ -351,6 +378,7 @@ def default_deps() -> TriageDeps:
         save_decision=_save_decision,
         classify=_classify,
         apply_mutation=_apply_mutation,
+        invoice_senders=_invoice_senders,
         publish_event=_publish_event,
         update_run=_update_run,
         batch_size=get_settings().llm_batch_size,

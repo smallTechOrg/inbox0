@@ -264,13 +264,13 @@ class TestEdgeCases:
             classify_fn=lambda v, t: outcome_for(
                 v, {"t1": ("Finance", 0.9, "ok")},
                 was_fallback=True, provider="router0",
-                fallback_reason="NVIDIA timed out — switched to router0 for this batch.",
+                fallback_reason="The AI provider timed out — switched providers for this batch.",
             ),
         )
         summary = run(world)
         fb = world.events_of("fallback")
         assert len(fb) == 1
-        assert "router0" in fb[0]["sentence"]
+        assert "switched providers" in fb[0]["sentence"]
         assert summary["cost"]["fallback_events"] == 1
 
     def test_needs_review_category_itself_gets_no_duplicate_label(self):

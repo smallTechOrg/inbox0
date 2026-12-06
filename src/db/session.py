@@ -35,14 +35,36 @@ def _apply_sqlite_pragmas(engine: Engine) -> None:
             cursor.close()
 
 
+def engine_options(url: str) -> dict:
+    """``create_engine`` kwargs for ``url`` — one place for every engine the app builds.
+
+    Postgres: every connection's session ``TimeZone`` is pinned to UTC. Columns are
+    ``timestamp without time zone`` holding naive UTC, and the code writes tz-aware
+    UTC datetimes; Postgres converts timestamptz→timestamp through the *session*
+    time zone, so a developer machine on e.g. Asia/Kolkata would otherwise store
+    local wall-clock times. ``pool_pre_ping`` survives Cloud SQL idle disconnects.
+    """
+    if url.startswith("postgresql") or url.startswith("postgres"):
+        return {
+            "connect_args": {"options": "-c timezone=UTC"},
+            "pool_pre_ping": True,
+        }
+    return {}
+
+
+def make_engine(url: str, **kwargs) -> Engine:
+    """Build an engine with the dialect-specific options (SQLite pragmas / Postgres UTC)."""
+    engine = create_engine(url, echo=False, **{**engine_options(url), **kwargs})
+    if engine.dialect.name == "sqlite":
+        _apply_sqlite_pragmas(engine)
+    return engine
+
+
 def _get_engine() -> Engine:
     global _engine
     if _engine is None:
         from config.settings import get_settings
-        url = get_settings().database_url
-        _engine = create_engine(url, echo=False)
-        if _engine.dialect.name == "sqlite":
-            _apply_sqlite_pragmas(_engine)
+        _engine = make_engine(get_settings().database_url)
     return _engine
 
 

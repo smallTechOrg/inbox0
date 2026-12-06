@@ -13,13 +13,10 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
-# USD per 1M tokens, keyed by model id. NVIDIA NIM's hosted endpoints are not
-# metered per token today, so they price at 0.0. router0 fallback models are not
-# listed yet (gateway pricing unconfirmed), so they also price at 0.0 — unknown
-# models price at 0.0 rather than guessing.
+# USD per 1M tokens, keyed by model id. router0 gateway pricing is not published
+# to inbox0 yet, so models price at 0.0 rather than guessing (unknown = 0.0).
 PRICING_USD_PER_MTOK: dict[str, tuple[float, float]] = {
     # model id: (input, output)
-    "nvidia/nemotron-3-nano-30b-a3b": (0.0, 0.0),
 }
 
 _UNKNOWN_MODEL_PRICE = (0.0, 0.0)
@@ -44,7 +41,9 @@ class LLMResult:
     usd: float = 0.0
     attempts: int = 1
     finish_reason: str | None = None
-    fallback: bool = False  # True when this call was served by the fallback provider
+    fallback: bool = False  # legacy column; router0 does failover itself → always False
+    #: Upstream provider router0 routed the call to (``X-Router0-Provider``), if sent.
+    routed_provider: str | None = None
 
     @property
     def tokens_total(self) -> int:
@@ -53,7 +52,8 @@ class LLMResult:
 
 @dataclass(frozen=True)
 class FallbackEvent:
-    """One automatic provider failover, surfaced to callers for the feed/ledger."""
+    """One client-side provider failover. Kept for the ledger/feed shape; since the
+    router0-only switch the client never fails over, so none are produced."""
 
     from_provider: str
     from_model: str
@@ -71,8 +71,8 @@ class BatchClassification:
     input items the model failed to classify — the caller degrades those to
     needs-review rather than guessing. ``calls`` carries per-provider-call
     accounting (provider, model, tokens, latency, usd, fallback flag) for
-    ``llm_calls`` persistence; ``fallback_events`` carries every automatic
-    NVIDIA→router0 failover that happened while serving this batch.
+    ``llm_calls`` persistence; ``fallback_events`` is always empty since the
+    router0-only switch (router0 fails over upstream providers itself).
     """
 
     results: list[dict[str, Any]] = field(default_factory=list)

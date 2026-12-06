@@ -23,3 +23,17 @@ must be deleted.
 | [ledger-search](ledger-search.md) | Searchable per-email decision ledger |
 | [category-rules](category-rules.md) | Merge/delete/reassign categories as undoable runs |
 | [cost-dashboard](cost-dashboard.md) | Per-run cost cards + cumulative totals |
+| [finance-invoices-label](finance-invoices-label.md) | Invoices sub-category + real `Finance/Invoices` Gmail label for account0 (first live write; labels only) |
+
+## Phase 4 — GST invoice pack for account0 (cross-repo P13; master plan account0 `spec/roadmap.md`)
+
+| Capability | One line |
+|---|---|
+| [zer0-signin](zer0-signin.md) | "Sign in with Google" via Zer0 (contract v1 part B); mailboxes connected separately |
+| [multi-mailbox](multi-mailbox.md) | Several Gmail mailboxes per person, each with its own consent; one `primary` for triage |
+| [invoice-finder](invoice-finder.md) | Month invoice search across all mailboxes incl. Sent; documents streamed to account0 only, never stored |
+| [mcp-server](mcp-server.md) | `list_mailboxes`, `find_invoices`, `get_invoice_document` over MCP; Zer0 identity v1 + v1.1 (`act`, `scope`) |
+
+## Phase 5 — Hosted (cross-repo P15)
+
+Postgres (Cloud SQL) + Cloud Run deploy; no new capability file (architecture.md › Deployment).

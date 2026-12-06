@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 from config.settings import get_settings
 from db.models import Base
+from db.session import engine_options
 
 config = context.config
 
@@ -48,7 +49,8 @@ def _ensure_sqlite_dir(url: str) -> None:
 
 _url = _sync_url(get_settings().database_url)
 _ensure_sqlite_dir(_url)
-config.set_main_option("sqlalchemy.url", _url)
+# ConfigParser interpolates `%`: a URL-quoted password (`%40`…) must be escaped.
+config.set_main_option("sqlalchemy.url", _url.replace("%", "%%"))
 
 
 def run_migrations_offline() -> None:
@@ -68,6 +70,8 @@ def run_migrations_online() -> None:
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        # Postgres: session TimeZone=UTC (naive-UTC timestamp columns; see db.session).
+        **{k: v for k, v in engine_options(_url).items() if k == "connect_args"},
     )
     with connectable.connect() as connection:
         context.configure(connection=connection, target_metadata=target_metadata)

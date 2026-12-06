@@ -1,5 +1,7 @@
-"""router0 provider — the AUTOMATIC FALLBACK when NVIDIA NIM fails.
+"""router0 provider — the ONLY LLM provider (spec/architecture.md § LLM).
 
+router0 does the upstream provider failover itself; the upstream that served a
+call comes back in the ``X-Router0-Provider`` header (``LLMResult.routed_provider``).
 router0 is smallTech's OpenAI-compatible LLM gateway
 (``https://api.router0.smalltech.in/v1``, ``POST /chat/completions``, Bearer
 token), so the shared OpenAI-compatible wrapper serves it unchanged.
@@ -19,10 +21,12 @@ ROUTER0_DEFAULT_MODEL = "claude-haiku-5-5"
 
 
 class Router0Provider(OpenAICompatProvider):
-    """OpenAI-compatible router0 gateway chat provider (fallback)."""
+    """OpenAI-compatible router0 gateway chat provider (the only provider)."""
 
     provider_name = "router0"
     supports_thinking_toggle = False
+    #: router0's default Claude models answer 400 "`temperature` is deprecated".
+    sends_temperature = False
 
     def __init__(
         self,
@@ -41,5 +45,5 @@ class Router0Provider(OpenAICompatProvider):
             timeout_s=timeout_s,
             max_retries=max_retries,
             client=client,
-            api_key_env_var="AGENT_ROUTER0_API_KEY",
+            api_key_env_var="AGENT_LLM_API_KEY",
         )

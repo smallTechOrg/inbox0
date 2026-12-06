@@ -6,12 +6,32 @@ import {
   type Category,
   type CategoryRule,
   type Envelope,
+  type Health,
+  type InvoiceCandidate,
+  type InvoiceFetchLogRow,
+  type InvoiceFindResult,
+  type InvoiceMailboxStat,
+  type Mailbox,
+  type MailboxPurpose,
   type Me,
   type Run,
+  type Zer0Identity,
 } from './types'
 
 /** Sign-in and OAuth entry points — spec/api.md § Auth & Account. */
 export const LOGIN_URL = '/auth/google/login'
+/** Phase 4: sign-in via Zer0 when the backend reports `zer0_issuer_configured`. */
+export const ZER0_LOGIN_URL = '/auth/zer0/login'
+
+/**
+ * Per-mailbox Google consent (spec/api.md Phase 4) — a browser navigation,
+ * never a fetch. Reconnect = same URL with the mailbox's purpose + address.
+ */
+export function mailboxConnectUrl(purpose: MailboxPurpose, loginHint?: string): string {
+  const q = new URLSearchParams({ purpose })
+  if (loginHint) q.set('login_hint', loginHint)
+  return `/api/mailboxes/connect?${q.toString()}`
+}
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response
@@ -66,6 +86,115 @@ function asRecord(v: unknown): Record<string, unknown> {
   return (v as Record<string, unknown>) ?? {}
 }
 
+function str(v: unknown): string {
+  return v == null ? '' : String(v)
+}
+
+function strOrNull(v: unknown): string | null {
+  return v == null || v === '' ? null : String(v)
+}
+
+function normalizeMailbox(raw: unknown): Mailbox {
+  const r = asRecord(raw)
+  return {
+    id: str(r.id),
+    address: str(r.address ?? r.google_email ?? r.email),
+    purpose: r.purpose === 'primary' ? 'primary' : 'invoices',
+    status: r.status === 'needs_reconnect' ? 'needs_reconnect' : 'connected',
+    connected_at: strOrNull(r.connected_at),
+    last_used_at: strOrNull(r.last_used_at),
+  }
+}
+
+function normalizeMailboxList(raw: unknown): Mailbox[] {
+  const rows = Array.isArray(raw) ? raw : ((asRecord(raw).mailboxes as unknown[]) ?? [])
+  return Array.isArray(rows) ? rows.map(normalizeMailbox) : []
+}
+
+function normalizeZer0(raw: unknown): Zer0Identity | null {
+  if (raw == null) return null
+  const r = asRecord(raw)
+  if (!r.tenant && !r.sub) return null
+  return {
+    tenant: str(r.tenant),
+    sub: str(r.sub),
+    roles: Array.isArray(r.roles) ? r.roles.map(String) : [],
+  }
+}
+
+function normalizeCandidate(raw: unknown): InvoiceCandidate {
+  const r = asRecord(raw)
+  const atts = Array.isArray(r.attachments) ? r.attachments : []
+  const tier = r.tier as InvoiceCandidate['tier']
+  return {
+    mailbox: str(r.mailbox),
+    message_id: str(r.message_id),
+    thread_id: str(r.thread_id),
+    date: strOrNull(r.date),
+    from: str(r.from),
+    to: str(r.to),
+    subject: str(r.subject),
+    direction_hint: r.direction_hint === 'sent' ? 'sent' : 'received',
+    tier: tier === 'rule' || tier === 'profile' || tier === 'llm' ? tier : 'unscreened',
+    attachments: atts.map((a) => {
+      const ar = asRecord(a)
+      return {
+        attachment_id: str(ar.attachment_id),
+        filename: str(ar.filename),
+        mime: str(ar.mime),
+        size: Number(ar.size ?? 0),
+      }
+    }),
+    body_candidate: Boolean(r.body_candidate),
+    email_link: strOrNull(r.email_link),
+  }
+}
+
+function normalizeFind(raw: unknown): InvoiceFindResult {
+  const r = asRecord(raw)
+  const w = asRecord(r.window)
+  const boxes = Array.isArray(r.mailboxes) ? r.mailboxes : []
+  const cands = Array.isArray(r.candidates) ? r.candidates : []
+  return {
+    find_id: str(r.find_id),
+    month: str(r.month),
+    window: { from: strOrNull(w.from), to: strOrNull(w.to) },
+    mailboxes: boxes.map((b): InvoiceMailboxStat => {
+      const br = asRecord(b)
+      return {
+        address: str(br.address),
+        searched: br.searched !== false,
+        messages_scanned: Number(br.messages_scanned ?? 0),
+        candidates: Number(br.candidates ?? 0),
+        error: strOrNull(br.error),
+      }
+    }),
+    candidates: cands.map(normalizeCandidate),
+    next_page_token: strOrNull(r.next_page_token),
+  }
+}
+
+function normalizeFetchLog(raw: unknown): InvoiceFetchLogRow[] {
+  const rows = Array.isArray(raw) ? raw : ((asRecord(raw).fetches as unknown[]) ?? [])
+  if (!Array.isArray(rows)) return []
+  return rows.map((x) => {
+    const r = asRecord(x)
+    return {
+      fetched_at: strOrNull(r.fetched_at),
+      caller: str(r.caller) || 'account0',
+      act_sub: strOrNull(r.act_sub),
+      mailbox: str(r.mailbox),
+      subject: str(r.subject),
+      part: strOrNull(r.part),
+      filename: strOrNull(r.filename),
+      mime: strOrNull(r.mime),
+      size_bytes: r.size_bytes == null ? null : Number(r.size_bytes),
+      outcome: str(r.outcome),
+      reason: strOrNull(r.reason),
+    }
+  })
+}
+
 function normalizeMe(raw: unknown): Me {
   const r = asRecord(raw)
   const user = asRecord(r.user ?? r)
@@ -78,6 +207,8 @@ function normalizeMe(raw: unknown): Me {
     name: (user.name as string) ?? null,
     picture_url: (user.picture_url as string) ?? null,
     gmail_status: status === 'connected' || status === 'needs_reconnect' ? status : 'none',
+    zer0: normalizeZer0(r.zer0),
+    mailboxes: Array.isArray(r.mailboxes) ? normalizeMailboxList(r.mailboxes) : null,
   }
 }
 
@@ -133,6 +264,13 @@ function normalizeRun(raw: unknown): Run {
 
 export const api = {
   me: async () => normalizeMe(await request<unknown>('/api/me')),
+  health: async (): Promise<Health> => {
+    const r = asRecord(await request<unknown>('/api/health'))
+    return {
+      zer0_issuer_configured: r.zer0_issuer_configured === true,
+      gmail_read_only: r.gmail_read_only === true,
+    }
+  },
   logout: () => request<unknown>('/api/auth/logout', { method: 'POST' }),
   disconnectGmail: () => request<unknown>('/api/gmail/disconnect', { method: 'POST' }),
 
@@ -169,6 +307,25 @@ export const api = {
     /** SSE endpoint URL — consumed by useRunFeed, not fetch. */
     eventsUrl: (id: string, afterSeq: number) =>
       `/api/runs/${encodeURIComponent(id)}/events?after_seq=${afterSeq}`,
+  },
+
+  /* ── Phase 4 (cross-repo P13) ─────────────────────────────────────────── */
+
+  mailboxes: {
+    list: async () => normalizeMailboxList(await request<unknown>('/api/mailboxes')),
+    /** 409 `primary_in_use` while a run is active on it — surfaced via ApiError. */
+    disconnect: (id: string) =>
+      request<unknown>(`/api/mailboxes/${encodeURIComponent(id)}/disconnect`, { method: 'POST' }),
+  },
+
+  invoices: {
+    find: async (month: string, pageToken?: string | null) => {
+      const q = new URLSearchParams({ month })
+      if (pageToken) q.set('page_token', pageToken)
+      return normalizeFind(await request<unknown>(`/api/invoices/find?${q.toString()}`))
+    },
+    fetchLog: async (limit = 50) =>
+      normalizeFetchLog(await request<unknown>(`/api/invoices/fetch-log?limit=${limit}`)),
   },
 }
 

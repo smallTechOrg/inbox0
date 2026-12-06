@@ -1,0 +1,21 @@
+# Never ship secrets, local databases, or build/dependency output into the image build context.
+.env
+.env.*
+!.env.example
+*.db
+*.db-shm
+*.db-wal
+data/
+.git/
+.venv/
+**/__pycache__/
+*.pyc
+.pytest_cache/
+frontend/node_modules/
+frontend/.next/
+frontend/test-results/
+frontend/playwright-report/
+test-results/
+tests/
+spec/
+*.log

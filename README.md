@@ -33,10 +33,12 @@ Permanent safety invariants:
 | [`uv`](https://docs.astral.sh/uv/) | latest |
 | Node | 20+ |
 | `pnpm` | 9+ |
+| PostgreSQL | 14+ locally (production: Cloud SQL Postgres 17) |
 
 You also need:
 
-1. An **NVIDIA NIM API key** (free tier) from <https://build.nvidia.com/> — the LLM provider.
+1. A **router0 API key** (`r0-sk-…`) — router0 is smallTech's OpenAI-compatible LLM gateway and the
+   only LLM provider (it does provider failover itself).
 2. A **Google Cloud OAuth client** of your own (see below).
 
 ---
@@ -51,6 +53,36 @@ cd frontend && pnpm install && cd ..
 pnpm install                       # root: Playwright for the E2E suite
 npx playwright install --with-deps chromium
 ```
+
+### 1b. Create the local Postgres database
+
+inbox0 runs on PostgreSQL (Phase 5). With no database settings at all it uses
+`postgresql+psycopg://$USER@127.0.0.1:5432/inbox0`, so locally you only need:
+
+```bash
+createdb inbox0
+uv run alembic upgrade head          # migrations 0001 … 0004 (head 0004_document_fetch_source)
+```
+
+Point it elsewhere with `AGENT_DATABASE_URL=postgresql+psycopg://user:pass@host:5432/db`. An explicit
+`sqlite:///…` URL still works (e.g. an older `.env` with `AGENT_DATABASE_URL=sqlite:///./zero_inbox.db`).
+
+**Moving an existing SQLite database to Postgres (one-off).** The copy script opens the SQLite file
+read-only (it never modifies or deletes it), copies every table in foreign-key order with ids kept and
+the encrypted refresh tokens byte-for-byte (never decrypted or printed), skips `alembic_version`,
+resets sequences, and prints only per-table row counts. The target must be empty and migrated to the
+same revision; the copy is one transaction.
+
+```bash
+createdb inbox0
+AGENT_DATABASE_URL=postgresql+psycopg://$USER@127.0.0.1:5432/inbox0 uv run alembic upgrade head
+uv run python scripts/sqlite_to_postgres.py --sqlite ./zero_inbox.db \
+  --postgres postgresql+psycopg://$USER@127.0.0.1:5432/inbox0
+# then drop AGENT_DATABASE_URL=sqlite:/// from .env (or set it to the Postgres URL)
+```
+
+Stop the dev server first (or copy the SQLite file aside) so the copy sees a settled database. Keep the
+same `AGENT_SECRET_KEY`: the copied refresh tokens are encrypted with it.
 
 ### 2. Create your Google Cloud OAuth client (test mode)
 
@@ -82,13 +114,13 @@ Then fill it in. `.env` is git-ignored and **must never be committed**.
 
 | Variable | Meaning |
 |----------|---------|
-| `AGENT_DATABASE_URL` | SQLite path, e.g. `sqlite:///./data/agent.db` |
-| `AGENT_NVIDIA_API_KEY` | your NVIDIA NIM key |
-| `AGENT_NVIDIA_BASE_URL` | `https://integrate.api.nvidia.com/v1` |
-| `AGENT_NVIDIA_DEFAULT_MODEL` | `nvidia/nemotron-3-nano-30b-a3b` |
-| `AGENT_ROUTER0_API_KEY` | *optional* — router0 gateway token; enables the automatic LLM fallback (empty = no fallback) |
-| `AGENT_ROUTER0_BASE_URL` | `https://api.router0.smalltech.in/v1` |
-| `AGENT_ROUTER0_FALLBACK_MODEL` | `claude-haiku-5-5` |
+| `AGENT_DATABASE_URL` | Postgres URL; empty = `postgresql+psycopg://$USER@127.0.0.1:5432/inbox0` (or composed from `AGENT_DB_*` when `AGENT_DB_HOST` is set — hosted) |
+| `AGENT_DB_HOST`, `AGENT_DB_PORT`, `AGENT_DB_NAME`, `AGENT_DB_USER`, `AGENT_DB_PASSWORD`, `AGENT_DB_SSLMODE` | hosted only: parts of the Cloud SQL URL (password URL-quoted; from Secret Manager) |
+| `AGENT_TEST_DATABASE_URL` | tests only: a Postgres server the suite creates/drops its throwaway `inbox0_test_<hex>` databases on |
+| `AGENT_GMAIL_READ_ONLY` | `true` = mailboxes connect with `gmail.readonly` only and no Gmail write is ever made (hosted default) |
+| `AGENT_LLM_API_KEY` | your router0 token (legacy `INBOX0_LLM_API_KEY` / `AGENT_ROUTER0_API_KEY` still read) |
+| `AGENT_LLM_BASE_URL` | `https://api.router0.smalltech.in/v1` |
+| `AGENT_LLM_MODEL` | `claude-haiku-5-5` |
 | `AGENT_GOOGLE_CLIENT_ID` | from step 2 |
 | `AGENT_GOOGLE_CLIENT_SECRET` | from step 2 |
 | `AGENT_GOOGLE_REDIRECT_URI` | `http://localhost:8001/auth/google/callback` |
@@ -96,6 +128,7 @@ Then fill it in. `.env` is git-ignored and **must never be committed**.
 | `PORT` | `8001` |
 | `AGENT_LOG_LEVEL` | `INFO` |
 | `LANGCHAIN_API_KEY` | *optional* — enables LangSmith tracing when present |
+| `AGENT_PUBLIC_URL`, `AGENT_ZER0_*`, `AGENT_LEGACY_LOGIN`, `AGENT_MCP_TOKEN_*`, `AGENT_GOOGLE_MAILBOX_REDIRECT_URI`, `AGENT_GMAIL_FAKE_DIR` | Phase 4 (Zer0 sign-in, mailboxes, invoice finder, MCP) — see `.env.example` |
 
 Generate a secret key:
 
@@ -108,7 +141,7 @@ uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_
 ## Run it
 
 ```bash
-uv run alembic upgrade head          # create / migrate the SQLite database
+uv run alembic upgrade head          # migrate the Postgres database (createdb inbox0 first)
 cd frontend && pnpm build && cd ..   # static export into frontend/out
 ./scripts/run-server.sh              # supervised: FastAPI + static frontend on port 8001
 ```
@@ -182,9 +215,21 @@ rules, chat, digest, backlog cleanup and the cost panel. See [`spec/roadmap.md`]
 
 ## Tests
 
-Tests and evals run against the **real** NVIDIA NIM endpoint and the **real** Gmail API using the keys
-in `.env`, and against the same SQLite driver used in production. Nothing is stubbed at the
-integration or E2E level.
+Tests and evals run against the **real** router0 LLM gateway and the **real** Gmail API using the keys
+in `.env`. Nothing is stubbed at the integration or E2E level.
+
+**Postgres (the production engine).** Set `AGENT_TEST_DATABASE_URL` to any database on a Postgres
+server you may create databases on; the suite connects to it only to create one fresh, migrated
+(`alembic upgrade head`) `inbox0_test_<hex>` database per session (plus one per migration test), and
+drops them at the end. The isolation guard refuses any other database, including `inbox0`:
+
+```bash
+AGENT_TEST_DATABASE_URL=postgresql+psycopg://$USER@127.0.0.1:5432/postgres \
+  uv run pytest tests/unit tests/integration -q
+```
+
+Without `AGENT_TEST_DATABASE_URL` each test gets a throwaway SQLite file under `tmp_path` (quick local
+loop only; CI and `./scripts/gate-p15.sh` always run on Postgres).
 
 ### The full Phase 1 gate
 
@@ -201,7 +246,7 @@ All commands must exit 0, and `alembic current` must print a revision hash rathe
 ### Notes on the suites
 
 - `tests/integration/test_triage_pipeline.py` triages a fixture of **220 real-shaped threads** against
-  the live NVIDIA NIM endpoint and asserts all 220 have persisted decisions and that cluster
+  the live router0 gateway and asserts all 220 have persisted decisions and that cluster
   item-counts sum to 220 — deliberately larger than any plausible sample size.
 - `tests/integration/test_gmail_adapter.py` hits the **real Gmail API** with your stored refresh
   token, and **skips loudly (unverified, not passing)** if no mailbox is connected.
@@ -223,6 +268,52 @@ npx playwright test tests/e2e/smoke.spec.ts --reporter=line
 
 ---
 
+## Deploy (Cloud Run + Cloud SQL, Phase 5)
+
+Hosted at **https://inbox0.smalltech.in**: Cloud Run service `inbox0` (project `ai-agent-boilerplate0`,
+`us-central1`, no run.app URL), database `inbox0` / role `inbox0_app` on the shared Cloud SQL instance
+`ai-agent-db` (private IP, `sslmode=require`, direct VPC egress). Service account, secret containers,
+database/role and domain mapping are Terraform's (account0 master plan, `infra` slice).
+
+- **Image** (`Dockerfile`): one container. `deploy/start.sh` runs `alembic upgrade head`, starts FastAPI
+  on `127.0.0.1:8001` (uvicorn `--proxy-headers --forwarded-allow-ips='*'`), waits for `/api/health`, then
+  starts the Next.js standalone server on `$PORT` (8080), which proxies `/api/**`, `/auth/**`, `/mcp` to
+  the backend. SIGTERM goes to both; if either dies the container exits. WeasyPrint's Pango/HarfBuzz/
+  fontconfig and DejaVu/Noto fonts are installed; runs as a non-root user. The frontend's backend
+  origin is `API_ORIGIN` (default `http://localhost:8001`; baked in at build time for the standalone
+  server: `NEXT_OUTPUT=standalone API_ORIGIN=http://127.0.0.1:8001`).
+- **Deploy**: `deploy/deploy.sh` is a dry run by default (prints every command, contacts nothing);
+  `deploy/deploy.sh --apply` builds with Cloud Build (`gcloud run deploy --source .`) and deploys;
+  `--step deploy|verify`; `rollback [REV]`. GitHub Actions: `.github/workflows/ci.yml` (Postgres 17
+  service, pytest unit+integration on Postgres, frontend build) and `deploy.yml` (after green CI on
+  `main` or manual; keyless WIF provider `inbox0-github`, deployer `zer0-deployer`, then a health check
+  and `scripts/smoke-hosted.sh`).
+- **Settings**: plain env `AGENT_DB_HOST=10.110.112.7 AGENT_DB_PORT=5432 AGENT_DB_NAME=inbox0
+  AGENT_DB_USER=inbox0_app AGENT_DB_SSLMODE=require AGENT_PUBLIC_URL=https://inbox0.smalltech.in
+  AGENT_ZER0_ISSUER=https://zer0.smalltech.in AGENT_ZER0_CLIENT_ID=inbox0 AGENT_GMAIL_READ_ONLY=true
+  AGENT_GOOGLE_MAILBOX_REDIRECT_URI=https://inbox0.smalltech.in/api/mailboxes/oauth/callback`, plus
+  `AGENT_GOOGLE_CLIENT_ID` (GitHub variable). Secrets (Secret Manager, values set by hand, mounted by
+  name): `AGENT_DB_PASSWORD`←`inbox0-db-password`, `AGENT_SECRET_KEY`←`inbox0-secret-key`,
+  `AGENT_LLM_API_KEY`←`inbox0-llm-api-key` (required); `AGENT_ZER0_CLIENT_SECRET`←`inbox0-zer0-client-secret`,
+  `AGENT_GOOGLE_CLIENT_SECRET`←`inbox0-google-client-secret`, `AGENT_MCP_TOKEN_ZER0`←`inbox0-mcp-token-zer0`,
+  `AGENT_MCP_TOKEN_ACCOUNT0`←`inbox0-mcp-token-account0` (mounted when they have a value).
+- **Redirect URIs to register**:
+  - Zer0 OIDC client `inbox0` (production Zer0): `https://inbox0.smalltech.in/auth/zer0/callback`
+  - Google OAuth web client (mailbox connect): `https://inbox0.smalltech.in/api/mailboxes/oauth/callback`
+- **One instance only** (`--max-instances 1`, CPU always allocated, timeout 900 s, 1 CPU / 1 GiB): the
+  Zer0 sign-in and mailbox-connect pending state and the triage run/event bus live in process memory,
+  so a second instance would fail sign-ins that land on the other instance. Keep max-instances at 1
+  until that state moves to the database.
+- **Cookies** are `Secure` whenever `AGENT_PUBLIC_URL` is https (or the request arrived with
+  `X-Forwarded-Proto: https`) — session, Google state, Zer0 pending and mailbox-connect state alike.
+- **Migrating the local data**: `scripts/sqlite_to_postgres.py` (above) works against any target URL.
+- **Gate / smoke**: `./scripts/gate-p15.sh` (fresh local Postgres DB → migrations → tests on Postgres →
+  boots `deploy/start.sh` on ports 8011/3011 → `docker build .` or `SKIPPED: docker not installed`);
+  after a deploy `./scripts/smoke-hosted.sh https://inbox0.smalltech.in` (health `db=postgresql`,
+  `POST /mcp` without bearer → 401, `/auth/zer0/login` → 302 to `https://zer0.smalltech.in`).
+
+---
+
 ## Layout
 
 ```
@@ -231,7 +322,7 @@ src/
   channels/       ChannelAdapter interface + the Gmail adapter (only impl in v1)
   graph/          LangGraph triage cascade (see spec/agent.md)
   tools/          pure functions: redact, rules, clustering, …
-  llm/            LLMClient + NVIDIA NIM (primary) and router0 (fallback) providers
+  llm/            LLMClient (router0 only) + llm_calls ledger
   db/             SQLAlchemy 2.0 models + session factory
   domain/         Pydantic domain models
   security/       Fernet encryption of stored refresh tokens

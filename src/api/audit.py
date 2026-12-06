@@ -50,7 +50,7 @@ def gmail_adapter_for_user(session: Session, user_id: str):
     from security.crypto import TokenCipher
 
     account = session.execute(
-        select(GmailAccount).where(GmailAccount.user_id == user_id)
+        select(GmailAccount).where(GmailAccount.user_id == user_id, GmailAccount.purpose == "primary")
     ).scalar_one_or_none()
     if account is None or account.status != GmailAccountStatus.CONNECTED:
         raise gmail_reconnect()
@@ -105,7 +105,7 @@ def run_audit(
     except ReauthRequired as exc:
         session.execute(
             update(GmailAccount)
-            .where(GmailAccount.user_id == user_id)
+            .where(GmailAccount.user_id == user_id, GmailAccount.purpose == "primary")
             .values(status=GmailAccountStatus.NEEDS_RECONNECT)
         )
         session.commit()

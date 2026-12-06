@@ -12,8 +12,10 @@ layers, none of which has an opt-out:
    any non-GET request to the Gmail API raises ``RealGmailError`` before it is
    sent. This holds even if the choke point ignores the flag.
 3. DB binding: every test runs against a throwaway SQLite file under
-   ``tmp_path``; ``assert_isolated_db`` refuses ``agent.db`` / ``data/`` /
-   anything outside the pytest temp root.
+   ``tmp_path`` — or, with ``AGENT_TEST_DATABASE_URL`` set (the P15 gate / CI),
+   a throwaway ``inbox0_test_<hex>`` Postgres database this session created
+   (tests/pg.py); ``assert_isolated_db`` refuses ``agent.db`` / ``data/`` /
+   anything outside the pytest temp root / any other Postgres database.
 4. Row guard: a ``before_flush`` listener on the ``Session`` CLASS refuses any
    guarded-table row naming the real account or real mailbox, whatever engine
    the code under test built for itself.
@@ -28,6 +30,8 @@ import os
 
 # Layer 1: exported before any src import (pytest imports conftest first).
 os.environ["AGENT_TEST_ISOLATION"] = "1"
+# Read-only mode is a deployment choice (.env); the suite tests both modes explicitly.
+os.environ["AGENT_GMAIL_READ_ONLY"] = "false"
 
 import pytest  # noqa: E402
 
@@ -64,33 +68,117 @@ def _reset_settings_singleton():
             setattr(m, attr, None)
 
 
+class _RefusingLinkFetcher:
+    """Stands in for ``invoices.hosted_link.FETCHER``: a hermetic test never fetches a real link."""
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    def __call__(self, url, **_kwargs):
+        self.calls.append(url)
+        raise ConnectionError("network is off in the test suite (inject a fake fetcher)")
+
+
+@pytest.fixture(autouse=True)
+def _no_hosted_link_network(monkeypatch):
+    """The hosted-invoice-link fetcher never reaches the network from a test."""
+    try:
+        import invoices.hosted_link as hosted_link
+    except ImportError:
+        yield None
+        return
+    refusing = _RefusingLinkFetcher()
+    monkeypatch.setattr(hosted_link, "FETCHER", refusing)
+    yield refusing
+
+
+@pytest.fixture(autouse=True)
+def _hermetic_zer0_env(request, monkeypatch):
+    """Zer0 sign-in/identity settings from a developer's ``.env`` never reach hermetic tests.
+
+    Settings read ``.env``; a process env var (even empty) wins over it. Tests that
+    want Zer0 on set it themselves (``fake_zer0`` / ``configure_env``). Live tests
+    under ``tests/live`` keep the real configuration.
+    """
+    if "tests/live" in str(request.node.path).replace("\\", "/"):
+        yield
+        return
+    for key in ("AGENT_ZER0_ISSUER", "AGENT_ZER0_TENANT", "AGENT_ZER0_TENANTS"):
+        monkeypatch.setenv(key, "")
+    monkeypatch.setenv("AGENT_LEGACY_LOGIN", "false")
+    yield
+
+
 # --------------------------------------------------------------------------
 # Layer 3: isolated database
 # --------------------------------------------------------------------------
 
 
-@pytest.fixture(autouse=True)
-def _isolated_db(tmp_path, monkeypatch):
-    """Bind the whole app to a throwaway SQLite file under tmp_path.
+@pytest.fixture(scope="session")
+def _pg_session_url():
+    """Postgres mode (``AGENT_TEST_DATABASE_URL`` set): ONE fresh ``inbox0_test_<hex>``
+    database per test session, built by the real ``alembic upgrade head`` and dropped at
+    the end. ``None`` = SQLite mode (a throwaway file per test)."""
+    from tests.pg import create_test_database, drop_test_database, migrate_to_head, server_url_from_env
 
+    server = server_url_from_env()
+    if server is None:
+        yield None
+        return
+    url = create_test_database(server)
+    try:
+        migrate_to_head(url)
+        yield url
+    finally:
+        drop_test_database(server, url)
+
+
+@pytest.fixture
+def fresh_db_url(tmp_path, _pg_session_url):
+    """An EMPTY database URL for tests that build their own schema (Alembic migration tests):
+    a new ``inbox0_test_<hex>`` Postgres database in Postgres mode, else a tmp_path SQLite file."""
+    from tests.pg import create_test_database, drop_test_database, server_url_from_env
+
+    if _pg_session_url is None:
+        yield f"sqlite:///{tmp_path / 'fresh.db'}"
+        return
+    server = server_url_from_env()
+    url = create_test_database(server)
+    try:
+        yield url
+    finally:
+        drop_test_database(server, url)
+
+
+@pytest.fixture(autouse=True)
+def _isolated_db(tmp_path, monkeypatch, _pg_session_url):
+    """Bind the whole app to a throwaway database.
+
+    SQLite mode: a file under tmp_path, schema via ``create_all``. Postgres mode: the
+    session's migrated ``inbox0_test_<hex>`` database, every table TRUNCATEd after the test.
     Belt and braces: the env var steers settings-driven binding, and the
     ``db.session`` module's engine/factory globals are re-pointed directly.
     """
-    db_file = tmp_path / "test.db"
-    url = f"sqlite:///{db_file}"
-    monkeypatch.setenv("AGENT_DATABASE_URL", url)
-    monkeypatch.setenv("DATABASE_URL", url)
-
     from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
 
     from db.models import Base
     import db.session as session_module
 
-    engine = create_engine(url)
+    if _pg_session_url is None:
+        db_file = tmp_path / "test.db"
+        url = f"sqlite:///{db_file}"
+    else:
+        url = _pg_session_url
+    monkeypatch.setenv("AGENT_DATABASE_URL", url)
+    monkeypatch.setenv("DATABASE_URL", url)
+
+    # Postgres: the app's own engine options (session TimeZone=UTC); SQLite: a plain engine.
+    engine = session_module.make_engine(url) if _pg_session_url else create_engine(url)
     # Structural proof the binding is throwaway BEFORE a single row is written.
     assert_isolated_db(engine)
-    Base.metadata.create_all(engine)
+    if _pg_session_url is None:
+        Base.metadata.create_all(engine)
     factory = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 
     bound = False
@@ -113,6 +201,11 @@ def _isolated_db(tmp_path, monkeypatch):
             "the suite can re-point them at a throwaway tmp_path database."
         )
     yield engine
+    if _pg_session_url is not None:
+        from tests.pg import truncate_all
+
+        engine.dispose()
+        truncate_all(engine)
     engine.dispose()
 
 
@@ -192,19 +285,16 @@ def _no_real_gmail_write(monkeypatch):
 
 @pytest.fixture
 def _require_llm_key():
-    """Real-LLM tests fail loudly — never silently skip — without the key."""
-    if not os.environ.get("AGENT_NVIDIA_API_KEY"):
-        # settings may load .env; check there too before failing
-        try:
-            from config.settings import get_settings
+    """Real-LLM tests fail loudly — never silently skip — without the router0 key.
 
-            s = get_settings()
-            if getattr(s, "nvidia_api_key", None) or getattr(s, "has_nvidia_key", False):
-                return
-        except Exception:
-            pass
+    Presence-only: ``Settings.has_llm_key`` resolves ``AGENT_LLM_API_KEY`` (or the
+    legacy ``INBOX0_LLM_API_KEY`` / ``AGENT_ROUTER0_API_KEY``) from env/.env.
+    """
+    from config.settings import get_settings
+
+    if not get_settings().has_llm_key:
         pytest.fail(
-            "AGENT_NVIDIA_API_KEY is not set (env/.env) — real-key tests cannot run."
+            "AGENT_LLM_API_KEY (router0) is not set (env/.env) — real-key tests cannot run."
         )
 
 
@@ -234,6 +324,9 @@ def seed_user(session, user_id: str = "test-user-alice", email: str = "alice@exa
 
     user = models.User(id=user_id, email=email, name=f"Test {user_id}")
     session.add(user)
+    # No relationship() links these models, so the unit of work does not order the
+    # INSERTs by FK; Postgres enforces FKs (SQLite does not) — parent row first.
+    session.flush()
     account = models.GmailAccount(
         id=f"test-gma-{user_id}",
         user_id=user_id,
@@ -298,7 +391,7 @@ def session_cookie_for(user_id: str) -> tuple[str, str]:
 def llm_payload_capture(monkeypatch):
     """Capture every outgoing LLM HTTP request body (the privacy tripwire).
 
-    Both the NVIDIA and router0 (OpenAI-compatible) clients ride on httpx, so
+    The router0 (OpenAI-compatible) client rides on httpx, so
     wrapping ``httpx.Client.send`` / ``AsyncClient.send`` sees every payload
     that leaves the process. Tests assert the body sentinel never appears —
     and that the capture is non-empty, so a cut seam cannot pass silently.

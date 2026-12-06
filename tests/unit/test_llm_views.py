@@ -93,10 +93,23 @@ async def test_classify_batch_refuses_anything_that_is_not_a_classifier_view():
         async def call_model(self, *a, **k):  # pragma: no cover
             raise AssertionError("provider must not be reached")
 
-    client = LLMClient(primary=_NeverCalled(), fallback=_NeverCalled())
+    client = LLMClient(_NeverCalled())
     with pytest.raises(TypeError, match="ClassifierView"):
         await client.classify_batch(
             [{"thread_id": "t-1", "body": BODY_SENTINEL}],  # type: ignore[list-item]
             instructions="classify",
             item_schema={"type": "object"},
         )
+
+
+def test_attachment_filenames_are_clipped_to_100_chars_keeping_the_mime():
+    from llm.views import ClassifierView
+
+    long_name = "x" * 150 + ".pdf"
+    view = ClassifierView(
+        thread_id="t-att", sender_address="a@example.com",
+        attachments=(f"{long_name}|application/pdf",) * 12,
+    )
+    assert len(view.attachments) == 10
+    name, _, mime = view.attachments[0].rpartition("|")
+    assert len(name) == 100 and mime == "application/pdf"

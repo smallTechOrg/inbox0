@@ -14,7 +14,7 @@ from typing import Any
 _GMAIL_CATEGORY_PREFIX = "CATEGORY_"
 
 
-def _view_mapping(item) -> dict[str, Any]:
+def _view_mapping(item, attachments: list[str] | None = None) -> dict[str, Any]:
     """One ChannelItem → the ClassifierView mapping (closed prompt-field set)."""
     labels = list(getattr(item, "channel_labels", None) or [])
     category = next(
@@ -36,6 +36,7 @@ def _view_mapping(item) -> dict[str, Any]:
         "thread_message_count": int(item.message_count or 1),
         "has_user_replied": False,
         "snippet": item.snippet_redacted or "",
+        "attachments": tuple(attachments or ()),
     }
 
 
@@ -62,4 +63,7 @@ def list_inbox_threads(user_id: str, *, limit: int = 200) -> list[dict[str, Any]
 
     adapter = adapter_for_user(user_id=user_id)
     items = adapter.list_threads(limit=limit)
-    return [_view_mapping(item) for item in items]
+    # Attachment filenames + mime types (finance-invoices-label) — fetched with a
+    # body-stripping partial-response mask, never content.
+    meta = adapter.attachment_metadata([i.external_thread_id for i in items])
+    return [_view_mapping(item, meta.get(item.external_thread_id)) for item in items]

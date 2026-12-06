@@ -5,7 +5,8 @@ issued — first attempts, retries, and every tier. Per-batch limiting cannot wo
 graph runs batches concurrently (``MAX_CONCURRENCY``), so N per-batch limiters allow
 N x the intended rate.
 
-The NVIDIA account ceiling is 490 req/min; the default target is 350 for headroom,
+The hard ceiling is 490 req/min (kept from the earlier provider account limit); the
+default target is 350 for headroom,
 configurable via ``AGENT_LLM_MAX_RPM``. Refill is continuous (never a fixed window), so
 there is no burst at a minute boundary. A caller that has to wait simply waits: waiting
 is never a failure, never a retry, and a request is never dropped.

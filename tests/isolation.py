@@ -41,6 +41,10 @@ __all__ = [
     "normalise_gmail",
     "is_denied_email",
     "assert_isolated_db",
+    "TEST_PG_DB_RE",
+    "new_test_database_name",
+    "register_test_database",
+    "unregister_test_database",
     "assert_test_user",
     "assert_test_mailbox",
     "assert_row_not_real",
@@ -200,14 +204,57 @@ def _db_path(url: str) -> Path | None:
     return Path(raw).expanduser()
 
 
+#: Throwaway Postgres databases the suite itself created (Phase 5 / P15). Only these
+#: names, created by THIS process via :func:`register_test_database`, are bindable.
+TEST_PG_DB_RE = re.compile(r"^inbox0_test_[0-9a-f]{8,32}$")
+_TEST_PG_DATABASES: set[str] = set()
+
+
+def new_test_database_name() -> str:
+    """A fresh ``inbox0_test_<hex>`` name (never the real ``inbox0``)."""
+    import secrets
+
+    return f"inbox0_test_{secrets.token_hex(6)}"
+
+
+def register_test_database(name: str) -> None:
+    """Record a Postgres database this test process just CREATED (fresh, empty)."""
+    if not TEST_PG_DB_RE.match(name):
+        raise RealDatabaseError(f"refusing to register {name!r}: not an inbox0_test_<hex> name")
+    _TEST_PG_DATABASES.add(name)
+
+
+def unregister_test_database(name: str) -> None:
+    _TEST_PG_DATABASES.discard(name)
+
+
+def _assert_isolated_postgres(url: str) -> None:
+    from sqlalchemy.engine import make_url
+
+    name = make_url(url).database or ""
+    if not TEST_PG_DB_RE.match(name) or name not in _TEST_PG_DATABASES:
+        raise RealDatabaseError(
+            f"{current_test_name()}: refusing to bind Postgres database {name!r} — only a "
+            "throwaway inbox0_test_<hex> database created by this test session (from "
+            "AGENT_TEST_DATABASE_URL) is allowed; never the real inbox0 or any other database."
+        )
+
+
 def assert_isolated_db(engine) -> None:
-    """Refuse any engine not bound to a throwaway file under ``tmp_path``.
+    """Refuse any engine not bound to a throwaway file under ``tmp_path``
+    (or, in Postgres mode, a throwaway ``inbox0_test_<hex>`` database this session created).
 
     Raises :class:`RealDatabaseError` naming the offending URL. In-memory SQLite
     is refused too: it is not what the fixture builds, so seeing it means the
     binding did not take effect.
     """
-    url = str(getattr(engine, "url", engine))
+    raw_url = getattr(engine, "url", engine)
+    url = str(raw_url)
+    if url.startswith("postgres"):
+        _assert_isolated_postgres(
+            raw_url.render_as_string(hide_password=False) if hasattr(raw_url, "render_as_string") else url
+        )
+        return
     path = _db_path(url)
     if path is None:
         raise RealDatabaseError(

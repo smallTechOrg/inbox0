@@ -1,0 +1,186 @@
+#!/usr/bin/env bash
+# inbox0 hosted deploy: Cloud Run service `inbox0` (https://inbox0.smalltech.in) on the shared Cloud SQL instance
+# ai-agent-db (database inbox0, role inbox0_app). Cross-repo P15 contract; mirrors sales0/zer0 deploy.sh.
+#
+#   deploy/deploy.sh                    DRY RUN (default): prints every command, executes nothing, contacts nothing
+#   deploy/deploy.sh --apply            runs them
+#   deploy/deploy.sh --step deploy      only one step (repeatable): deploy | verify
+#   deploy/deploy.sh rollback [REV]     print (or with --apply run) the traffic switch back to a revision
+#
+# Infra (service accounts, secret containers, database + role, domain mapping) is Terraform's (account0 master plan
+# `infra` slice); this script only builds + deploys. Secret VALUES are set by hand in Secret Manager and never read or
+# printed here: the service mounts them with --set-secrets (names only are printed). A secret is mounted when it has
+# an enabled version; the three required ones must, the rest are optional-if-they-exist.
+# Plain settings go into a private temporary env file (never printed); AGENT_GOOGLE_CLIENT_ID comes from this
+# process's environment (GitHub Actions: repository/environment variable).
+# Scaling: max-instances=1 is REQUIRED, not a cost knob — the Zer0 sign-in and mailbox-connect pending state and the
+# triage run/event bus live in process memory (single instance; see README "Deploy").
+set -euo pipefail
+
+PROJECT="${PROJECT:-ai-agent-boilerplate0}"
+REGION="${REGION:-us-central1}"
+SERVICE="${SERVICE:-inbox0}"
+SA="${SA:-inbox0-run@ai-agent-boilerplate0.iam.gserviceaccount.com}"
+PUBLIC_URL="${PUBLIC_URL:-https://inbox0.smalltech.in}"   # domain mapping; the run.app URL is disabled
+DB_HOST="${DB_HOST:-10.110.112.7}"                        # ai-agent-db private IP (direct VPC egress)
+DB_NAME="${DB_NAME:-inbox0}"
+DB_USER="${DB_USER:-inbox0_app}"
+ZER0_ISSUER="${ZER0_ISSUER:-https://zer0.smalltech.in}"
+ZER0_CLIENT_ID="${ZER0_CLIENT_ID:-inbox0}"
+LLM_BASE_URL="${LLM_BASE_URL:-https://api.router0.smalltech.in/v1}"
+
+ZER0_REDIRECT_URI="$PUBLIC_URL/auth/zer0/callback"
+MAILBOX_REDIRECT_URI="$PUBLIC_URL/api/mailboxes/oauth/callback"
+
+cd "$(dirname "$0")/.."
+
+APPLY=0
+STEPS=()
+ACTION="deploy"
+ROLLBACK_REV=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --apply) APPLY=1 ;;
+    --step) shift; STEPS+=("${1:?--step needs a name}") ;;
+    rollback) ACTION="rollback"; if [ $# -gt 1 ] && [[ "$2" != --* ]]; then shift; ROLLBACK_REV="$1"; fi ;;
+    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+    *) echo "unknown argument: $1" >&2; exit 2 ;;
+  esac
+  shift
+done
+[ ${#STEPS[@]} -eq 0 ] && STEPS=(deploy verify)
+
+if [ "$APPLY" -eq 1 ]; then echo "# MODE: APPLY (executing)"; else echo "# MODE: DRY RUN (nothing is executed; pass --apply to run)"; fi
+echo "# project=$PROJECT region=$REGION service=$SERVICE db=$DB_NAME role=$DB_USER sa=$SA"
+
+run() { echo "\$ $*"; if [ "$APPLY" -eq 1 ]; then eval "$*"; fi; }
+note() { echo "# $*"; }
+
+# env var <- Secret Manager secret (contract: p15 "inbox0 env <- secret")
+SECRET_PAIRS=(
+  "AGENT_DB_PASSWORD=inbox0-db-password"
+  "AGENT_SECRET_KEY=inbox0-secret-key"
+  "AGENT_LLM_API_KEY=inbox0-llm-api-key"
+  "AGENT_ZER0_CLIENT_SECRET=inbox0-zer0-client-secret"
+  "AGENT_GOOGLE_CLIENT_SECRET=inbox0-google-client-secret"
+  "AGENT_MCP_TOKEN_ZER0=inbox0-mcp-token-zer0"
+  "AGENT_MCP_TOKEN_ACCOUNT0=inbox0-mcp-token-account0"
+)
+REQUIRED_SECRETS=(inbox0-db-password inbox0-secret-key inbox0-llm-api-key)
+
+# Plain (non-secret) hosted settings. AGENT_DATABASE_URL is deliberately NOT set: the app composes
+# postgresql+psycopg://AGENT_DB_USER:<AGENT_DB_PASSWORD>@AGENT_DB_HOST:AGENT_DB_PORT/AGENT_DB_NAME?sslmode=require.
+FIXED_ENV=(
+  "AGENT_DB_HOST=$DB_HOST" "AGENT_DB_PORT=5432" "AGENT_DB_NAME=$DB_NAME" "AGENT_DB_USER=$DB_USER"
+  "AGENT_DB_SSLMODE=require"
+  "AGENT_PUBLIC_URL=$PUBLIC_URL"
+  "AGENT_ZER0_ISSUER=$ZER0_ISSUER" "AGENT_ZER0_CLIENT_ID=$ZER0_CLIENT_ID"
+  "AGENT_GMAIL_READ_ONLY=true"
+  "AGENT_GOOGLE_MAILBOX_REDIRECT_URI=$MAILBOX_REDIRECT_URI"
+  "AGENT_GOOGLE_REDIRECT_URI=$PUBLIC_URL/auth/google/callback"
+  "AGENT_LLM_BASE_URL=$LLM_BASE_URL"
+  "AGENT_LOG_LEVEL=INFO"
+)
+# Taken from this process's environment when set (GitHub variables); never secrets.
+OPTIONAL_ENV=(AGENT_GOOGLE_CLIENT_ID AGENT_LLM_MODEL AGENT_ZER0_TENANT AGENT_ZER0_TENANTS AGENT_LEGACY_LOGIN)
+
+# A secret is usable when it has an enabled version (metadata only; values are never read).
+secret_ready() {
+  local out
+  if out="$(gcloud secrets versions list "$1" --project "$PROJECT" --filter='state=ENABLED' --limit 1 --format='value(name)' 2>/dev/null)"; then
+    [ -n "$out" ]
+  else
+    return 1
+  fi
+}
+
+ENVFILE="<env-file>"
+SECRETS_FLAG="<secrets>"
+
+make_secrets_flag() {  # --apply only: names of the mounted secrets are printed, never values
+  local pairs=() missing=() p env name
+  for p in "${SECRET_PAIRS[@]}"; do
+    env="${p%%=*}"; name="${p#*=}"
+    if secret_ready "$name"; then pairs+=("$env=$name:latest"); fi
+  done
+  for name in "${REQUIRED_SECRETS[@]}"; do
+    [[ " ${pairs[*]} " == *"=$name:latest"* ]] || missing+=("$name")
+  done
+  if [ ${#missing[@]} -gt 0 ]; then
+    echo "ERROR: these required Secret Manager secrets have no enabled version: ${missing[*]}" >&2; exit 1
+  fi
+  SECRETS_FLAG="$(IFS=,; echo "${pairs[*]}")"
+  note "secrets mounted (names only): ${SECRETS_FLAG}"
+}
+
+make_env_file() {  # private temp file; values are written, never printed
+  ENVFILE="$(mktemp)"; chmod 600 "$ENVFILE"; trap 'rm -f "$ENVFILE"' EXIT
+  OPTIONAL_NAMES="${OPTIONAL_ENV[*]}" python3 -I - "$ENVFILE" "${FIXED_ENV[@]}" <<'PY'
+import json, os, sys
+out, pairs = sys.argv[1], sys.argv[2:]
+env = dict(p.split("=", 1) for p in pairs)
+for k in os.environ.get("OPTIONAL_NAMES", "").split():
+    if os.environ.get(k, ""):
+        env[k] = os.environ[k]
+json.dump(env, open(out, "w"))
+PY
+}
+
+step_deploy() {
+  note "step: deploy (Cloud Build from ./Dockerfile into Artifact Registry repo cloud-run-source-deploy, then Cloud Run)"
+  local f
+  for f in .gcloudignore .dockerignore; do
+    if [ -f "$f" ] && grep -qxF '.env' "$f" && grep -qxF '.env.*' "$f" && grep -qxF '*.db' "$f"; then
+      note "ok: $f excludes .env, .env.* and *.db"
+    else
+      echo "ERROR: $f must exclude .env, .env.* and *.db; refusing to continue" >&2; exit 1
+    fi
+  done
+  note "env vars (names only): fixed ${FIXED_ENV[*]%%=*}; optional-from-env ${OPTIONAL_ENV[*]}"
+  if [ -z "${AGENT_GOOGLE_CLIENT_ID:-}" ]; then
+    note "warning: AGENT_GOOGLE_CLIENT_ID is not set in this environment: mailbox connect will report Google OAuth unconfigured"
+  fi
+  local names=() p
+  for p in "${SECRET_PAIRS[@]}"; do names+=("${p#*=}"); done
+  note "secrets: required ${REQUIRED_SECRETS[*]}; all candidates ${names[*]} (mounted when they have an enabled version)"
+  if [ "$APPLY" -eq 1 ]; then make_secrets_flag; make_env_file
+  else note "dry run: Secret Manager is not contacted; --apply resolves which optional secrets have a value"; fi
+  note "scaling: max-instances 1 (in-memory OAuth/Zer0 pending state + run event bus), request-based billing (org policy custom.denyInstanceBilling), 1 CPU / 1Gi (WeasyPrint)"
+  run "gcloud run deploy $SERVICE --project $PROJECT --region $REGION --source . \\
+    --service-account $SA \\
+    --allow-unauthenticated --no-default-url --port 8080 \\
+    --min-instances 0 --max-instances 1 --cpu-throttling --timeout 900 --concurrency 40 --cpu 1 --memory 1Gi --cpu-boost \\
+    --network default --subnet default --vpc-egress private-ranges-only \\
+    --startup-probe 'httpGet.path=/api/health,httpGet.port=8080,initialDelaySeconds=5,periodSeconds=10,timeoutSeconds=5,failureThreshold=24' \\
+    --env-vars-file \"\$ENVFILE\" --set-secrets \"\$SECRETS_FLAG\""
+}
+
+step_verify() {
+  note "step: verify (read-only)"
+  run "curl -fsS -m 60 $PUBLIC_URL/api/health"
+  run "bash scripts/smoke-hosted.sh $PUBLIC_URL"
+}
+
+step_rollback() {
+  if [ -z "$ROLLBACK_REV" ]; then
+    note "rollback: list revisions, then re-run with 'rollback <REVISION>'"
+    run "gcloud run revisions list --service $SERVICE --project $PROJECT --region $REGION --limit 5"
+  else
+    note "rollback: send 100% of traffic to $ROLLBACK_REV (the database is NOT rolled back)"
+    run "gcloud run services update-traffic $SERVICE --project $PROJECT --region $REGION --to-revisions $ROLLBACK_REV=100"
+  fi
+}
+
+if [ "$ACTION" = "rollback" ]; then step_rollback; exit 0; fi
+for s in "${STEPS[@]}"; do
+  case "$s" in
+    deploy) step_deploy ;;
+    verify) step_verify ;;
+    *) echo "unknown step: $s" >&2; exit 2 ;;
+  esac
+done
+note "register these redirect URIs:"
+note "  Zer0 OIDC client '$ZER0_CLIENT_ID' (production Zer0 $ZER0_ISSUER): $ZER0_REDIRECT_URI"
+note "  Google OAuth web client (AGENT_GOOGLE_CLIENT_ID), mailbox connect: $MAILBOX_REDIRECT_URI"
+note "  (break-glass legacy Google sign-in only, AGENT_LEGACY_LOGIN=true: $PUBLIC_URL/auth/google/callback)"
+note "done"

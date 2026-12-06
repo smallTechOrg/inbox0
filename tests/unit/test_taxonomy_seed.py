@@ -8,6 +8,7 @@ reserved (``is_needs_review``), rule fixed ``label_only``.
 
 from __future__ import annotations
 
+import pytest
 from sqlalchemy import select
 
 from db.models import Category
@@ -23,6 +24,7 @@ USER_ID = "test-user-seed"
 
 EXPECTED_NAMES = (
     "Finance",
+    "Invoices",
     "Newsletters",
     "Notifications",
     "Personal",
@@ -30,6 +32,16 @@ EXPECTED_NAMES = (
     "Travel",
     "Needs review",
 )
+
+
+@pytest.fixture(autouse=True)
+def _users(db_session):
+    """The owning users exist first — Postgres enforces categories.user_id → users.id."""
+    from db.models import User
+
+    for uid in (USER_ID, "test-user-a", "test-user-b"):
+        db_session.add(User(id=uid, email=f"{uid}@example.com"))
+    db_session.commit()
 
 
 def _categories(session, user_id=USER_ID):
@@ -46,7 +58,7 @@ class TestSeedSet:
         db_session.commit()
         rows = _categories(db_session)
 
-        assert created == len(DEFAULT_TAXONOMY) == 7
+        assert created == len(DEFAULT_TAXONOMY) == 8
         assert tuple(r.name for r in rows) == EXPECTED_NAMES == DEFAULT_CATEGORY_NAMES
         assert all(r.rule in VALID_RULES for r in rows)
         assert all(r.description for r in rows)  # classifier guidance is never empty

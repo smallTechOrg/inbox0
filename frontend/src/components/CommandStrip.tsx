@@ -26,6 +26,8 @@ export function CommandStrip({
   resume,
   onClean,
   starting,
+  primaryAddress = null,
+  connectPrimaryUrl = null,
 }: {
   audit: AuditSnapshot | null
   auditState: 'loading' | 'ready' | 'error'
@@ -37,6 +39,10 @@ export function CommandStrip({
   resume: boolean
   onClean: () => void
   starting: boolean
+  /** Phase 4: the primary mailbox "Clean my inbox" works on. */
+  primaryAddress?: string | null
+  /** Phase 4: set when no primary mailbox exists — offer to connect one. */
+  connectPrimaryUrl?: string | null
 }) {
   const label = starting ? 'Starting…' : runActive ? 'Cleaning…' : resume ? 'Resume cleaning' : 'Clean my inbox'
   const disabled = starting || runActive || disabledReason != null
@@ -57,8 +63,22 @@ export function CommandStrip({
           {(starting || runActive) && <span className="zi-spinner" aria-hidden />}
           {label}
         </button>
+        {primaryAddress && (
+          <p className="zi-caption text-zi-fg-muted" data-testid="command-primary-mailbox">
+            Cleans {primaryAddress}
+          </p>
+        )}
         {disabledReason && !runActive && !starting && (
           <p className="zi-caption text-zi-fg-muted">{disabledReason}</p>
+        )}
+        {connectPrimaryUrl && (
+          <a
+            href={connectPrimaryUrl}
+            className="zi-btn zi-btn-secondary no-underline"
+            data-testid="command-connect-primary"
+          >
+            Connect Gmail for cleaning
+          </a>
         )}
         {runActive && (
           <p className="zi-caption text-zi-fg-muted">A run is in progress — follow it live below.</p>

@@ -1,23 +1,21 @@
-"""Integration: real NVIDIA NIM and the real router0 gateway, using keys from `.env`.
+"""Integration: the real router0 gateway, using the key from `.env`.
 
-No mocks. These calls cost real tokens and prove the batched, schema-validated,
-privacy-bounded classification path that the triage graph depends on — including
-the automatic NVIDIA → router0 failover with a deliberately broken NVIDIA key.
+No mocks. These calls cost real tokens (kept small: ≤5 threads per batch) and
+prove the batched, schema-validated, privacy-bounded classification path the
+triage graph depends on, served by router0 only (no client-side failover).
 
-Without AGENT_NVIDIA_API_KEY the module skips; without AGENT_ROUTER0_API_KEY the
-failover test skips (an empty router0 key means "no fallback" by design).
+Without the router0 key (AGENT_LLM_API_KEY, or legacy INBOX0_LLM_API_KEY /
+AGENT_ROUTER0_API_KEY) the module FAILS loudly — a skipped real-key test is not
+a pass.
 """
 
 from __future__ import annotations
 
-import os
-
 import pytest
 
 from config.settings import get_settings
-from llm.client import LLMClient, make_fallback_provider, make_primary_provider
+from llm.client import LLMClient, make_provider
 from llm.providers.base import LLMError
-from llm.providers.nvidia import NvidiaProvider
 from llm.views import ClassifierView
 
 pytestmark = pytest.mark.integration
@@ -77,28 +75,21 @@ def _synthetic_views(count: int = 25) -> list[ClassifierView]:
 @pytest.fixture(scope="module")
 def settings():
     s = get_settings()
-    if not s.has_nvidia_key:
-        pytest.skip("AGENT_NVIDIA_API_KEY is not set in .env — real-key tests skipped.")
+    if not s.has_llm_key:
+        pytest.fail("AGENT_LLM_API_KEY (router0) is not set in .env — real-key tests cannot run.")
     return s
 
 
 @pytest.fixture(scope="module")
-def router0_settings(settings):
-    if not os.environ.get("AGENT_ROUTER0_API_KEY", "").strip() and not settings.has_router0_key:
-        pytest.skip("AGENT_ROUTER0_API_KEY is not set in .env — fallback test skipped.")
-    return settings
-
-
-@pytest.fixture(scope="module")
 def live_client(settings) -> LLMClient:
-    return LLMClient(make_primary_provider(settings), make_fallback_provider(settings))
+    return LLMClient(make_provider(settings))
 
 
-# --- happy path: real NVIDIA ---------------------------------------------
+# --- happy path: real router0 ---------------------------------------------
 
 
-async def test_batched_classification_of_25_views_against_real_nvidia(live_client):
-    views = _synthetic_views(25)
+async def test_batched_classification_against_real_router0(live_client):
+    views = _synthetic_views(5)
 
     batch = await live_client.classify_batch(
         views,
@@ -108,15 +99,18 @@ async def test_batched_classification_of_25_views_against_real_nvidia(live_clien
     )
 
     assert batch.missing_ids == [], f"model failed to classify: {batch.missing_ids}"
-    assert len(batch.results) == 25, "one schema-conformant result per thread is required"
+    assert len(batch.results) == 5, "one schema-conformant result per thread is required"
     assert [r["thread_id"] for r in batch.results] == [v.thread_id for v in views]
     for result in batch.results:
         assert 0.0 <= result["confidence"] <= 1.0
         assert result["reason"].strip()
 
-    # NVIDIA served it — a healthy primary never touches the fallback
+    # router0 served it; there is no client-side failover any more
     assert batch.fallback_events == []
-    assert all(c.provider == "nvidia" for c in batch.calls)
+    assert all(c.provider == "router0" for c in batch.calls)
+    assert all(c.fallback is False for c in batch.calls)
+    # router0 names the upstream that served the call (X-Router0-Provider)
+    assert any(c.routed_provider for c in batch.calls)
 
     # real token + cost + latency accounting came back
     assert batch.usage.tokens_in > 0 and batch.usage.tokens_out > 0
@@ -127,36 +121,6 @@ async def test_batched_classification_of_25_views_against_real_nvidia(live_clien
     by_id = batch.by_id
     assert by_id["thread-001"]["category"] == "Finance", "an invoice is Finance"
     assert by_id["thread-002"]["category"] == "Personal", "a dinner reply is Personal"
-
-
-# --- fallback: broken NVIDIA key → real router0 serves the batch ---------
-
-
-async def test_nvidia_failure_falls_over_to_real_router0_and_reports_it(router0_settings):
-    settings = router0_settings
-    broken_primary = NvidiaProvider(
-        api_key="nvapi-deliberately-invalid-key-for-fallback-test",
-        base_url=settings.nvidia_base_url,
-        default_model=settings.nvidia_default_model,
-        timeout_s=settings.llm_timeout_seconds,
-        max_retries=1,
-    )
-    client = LLMClient(broken_primary, make_fallback_provider(settings))
-    views = _synthetic_views(5)
-
-    batch = await client.classify_batch(
-        views, instructions=INSTRUCTIONS, item_schema=CLASSIFICATION_SCHEMA, max_attempts=3
-    )
-
-    assert len(batch.results) == 5
-    assert batch.missing_ids == []
-    assert batch.used_fallback is True
-    event = batch.fallback_events[0]
-    assert (event.from_provider, event.to_provider) == ("nvidia", "router0")
-    assert event.reason
-    served = [c for c in batch.calls if c.provider == "router0"]
-    assert served and all(c.fallback for c in served)
-    assert batch.usage.tokens_in > 0 and batch.usage.tokens_out > 0
 
 
 # --- privacy: the real serialized payload carries no body -----------------
@@ -208,7 +172,7 @@ async def test_single_view_batch_still_returns_one_valid_result(live_client):
 
 
 async def test_unknown_model_id_fails_fast_with_a_clear_error(settings):
-    client = LLMClient(make_primary_provider(settings), _no_fallback=True)
+    client = LLMClient(make_provider(settings))
     with pytest.raises(LLMError) as excinfo:
         await client.call_model(
             "hello", model="vendor/definitely-not-a-real-model", max_tokens=16

@@ -6,13 +6,18 @@ export function Section({
   title,
   aside,
   children,
+  id,
+  testId,
 }: {
   title: string
   aside?: React.ReactNode
   children: React.ReactNode
+  /** Optional anchor (e.g. `mailboxes` for `/#mailboxes`). */
+  id?: string
+  testId?: string
 }) {
   return (
-    <section className="zi-card p-5">
+    <section className="zi-card scroll-mt-6 p-5" id={id} data-testid={testId}>
       <div className="mb-4 flex items-center justify-between gap-3">
         <h2 className="zi-h2">{title}</h2>
         {aside}
@@ -68,5 +73,55 @@ export function Phase2Badge() {
     >
       Coming in Phase 2 — not yet functional
     </span>
+  )
+}
+
+/** A small neutral chip — purpose, tier, direction. */
+export function Chip({
+  children,
+  tone = 'neutral',
+  testId,
+}: {
+  children: React.ReactNode
+  tone?: 'neutral' | 'ok' | 'warn' | 'info'
+  testId?: string
+}) {
+  const style = {
+    neutral: 'bg-zi-bg-subtle text-zi-fg-muted',
+    ok: 'bg-zi-ok-bg text-zi-ok',
+    warn: 'bg-zi-warn-bg text-zi-warn',
+    info: 'bg-zi-info-bg text-zi-info',
+  }[tone]
+  return (
+    <span
+      data-testid={testId}
+      className={`zi-caption inline-flex items-center whitespace-nowrap rounded-zi-r-sm px-2 py-0.5 ${style}`}
+    >
+      {children}
+    </span>
+  )
+}
+
+/**
+ * A dismissible toast pinned bottom-right — used for the mailbox OAuth
+ * callback errors (spec/api.md Phase 4). Always a plain sentence.
+ */
+export function Toast({ message, onDismiss }: { message: string; onDismiss: () => void }) {
+  return (
+    <div
+      role="alert"
+      data-testid="toast"
+      className="fixed bottom-6 right-6 z-20 flex max-w-sm items-start gap-3 rounded-zi-r-md border border-zi-danger/30 bg-zi-danger-bg px-4 py-3 shadow-lg"
+    >
+      <p className="zi-body text-zi-danger">{message}</p>
+      <button
+        type="button"
+        className="zi-focusable zi-caption text-zi-fg-muted"
+        aria-label="Dismiss"
+        onClick={onDismiss}
+      >
+        ✕
+      </button>
+    </div>
   )
 }

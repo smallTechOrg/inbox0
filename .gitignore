@@ -19,3 +19,4 @@ build/
 *.db-shm
 *.db-wal
 data/
+.env.bak*

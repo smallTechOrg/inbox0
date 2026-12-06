@@ -1,0 +1,19 @@
+{
+  "thread_id": "th-t-009",
+  "labels": [
+    "INBOX"
+  ],
+  "date": "2026-12-10T10:00:00+05:30",
+  "from": "Cloudnine Billing <billing@cloudnine.test>",
+  "to": "tools@acme.test",
+  "subject": "Invoice INV-7790 — November bandwidth overage",
+  "snippet": "Invoice INV-7790 for November bandwidth overage is attached. Amount due INR 2,360.00.",
+  "attachments": [
+    {
+      "part_id": "2",
+      "filename": "INV-7790.pdf",
+      "mime": "application/pdf",
+      "file": "INV-7790.pdf"
+    }
+  ]
+}

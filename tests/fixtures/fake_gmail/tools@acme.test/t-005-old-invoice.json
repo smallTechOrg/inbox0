@@ -1,0 +1,19 @@
+{
+  "thread_id": "th-t-005",
+  "labels": [
+    "INBOX"
+  ],
+  "date": "2026-09-20T11:00:00+05:30",
+  "from": "Cloudnine Billing <billing@cloudnine.test>",
+  "to": "tools@acme.test",
+  "subject": "Invoice INV-7702 for September 2026",
+  "snippet": "Please find attached invoice INV-7702 for September.",
+  "attachments": [
+    {
+      "part_id": "2",
+      "filename": "INV-7702.pdf",
+      "mime": "application/pdf",
+      "file": "INV-7702.pdf"
+    }
+  ]
+}

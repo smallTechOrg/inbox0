@@ -16,7 +16,6 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Request, Response
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from api._common import SIGNED_OUT, api_error, iso, ok
@@ -40,9 +39,21 @@ def _serializer() -> URLSafeTimedSerializer:
     return URLSafeTimedSerializer(_secret_key(), salt=_SALT)
 
 
-def issue_session_token(user_id: str) -> str:
-    """Mint the signed cookie value."""
-    return _serializer().dumps({"uid": user_id})
+def issue_session_token(user_id: str, *, zer0: dict | None = None) -> str:
+    """Mint the signed cookie value.
+
+    ``zer0`` (Phase 4) = ``{"tenant", "sub", "roles"}`` from a Zer0 sign-in; it rides
+    in the signed payload under ``"z"`` so ``/api/me`` can show the Zer0 roles.
+    Cookies without ``"z"`` (legacy Google sign-in, pre-Phase-4 cookies) stay valid.
+    """
+    payload: dict = {"uid": user_id}
+    if zer0:
+        payload["z"] = {
+            "tenant": str(zer0.get("tenant") or ""),
+            "sub": str(zer0.get("sub") or ""),
+            "roles": [str(r) for r in (zer0.get("roles") or []) if isinstance(r, str)],
+        }
+    return _serializer().dumps(payload)
 
 
 def issue_session_cookie(user_id: str) -> str:
@@ -50,8 +61,8 @@ def issue_session_cookie(user_id: str) -> str:
     return issue_session_token(user_id)
 
 
-def read_session_token(token: str) -> str | None:
-    """Return the verified user id, or None for absent/tampered/expired."""
+def read_session_payload(token: str) -> dict | None:
+    """The verified cookie payload (``{"uid", "z"?}``), or None for absent/tampered/expired."""
     try:
         payload = _serializer().loads(token, max_age=COOKIE_MAX_AGE)
     except (BadSignature, SignatureExpired):
@@ -59,7 +70,24 @@ def read_session_token(token: str) -> str | None:
     if not isinstance(payload, dict):
         return None
     uid = payload.get("uid")
-    return uid if isinstance(uid, str) and uid else None
+    return payload if isinstance(uid, str) and uid else None
+
+
+def read_session_token(token: str) -> str | None:
+    """Return the verified user id, or None for absent/tampered/expired."""
+    payload = read_session_payload(token)
+    return payload["uid"] if payload else None
+
+
+def session_zer0(request: Request) -> dict | None:
+    """The Zer0 ``{tenant, sub, roles}`` of the current session cookie, or None."""
+    token = request.cookies.get(COOKIE_NAME)
+    payload = read_session_payload(token) if token else None
+    z = (payload or {}).get("z")
+    if not isinstance(z, dict) or not z.get("sub"):
+        return None
+    roles = z.get("roles") if isinstance(z.get("roles"), list) else []
+    return {"tenant": z.get("tenant"), "sub": z.get("sub"), "roles": [r for r in roles if isinstance(r, str)]}
 
 
 def _is_https(request: Request | None) -> bool:
@@ -74,18 +102,42 @@ def _is_https(request: Request | None) -> bool:
     return request.scope.get("scheme") == "https"
 
 
+def cookie_secure(request: Request | None) -> bool:
+    """``Secure`` flag for EVERY cookie inbox0 sets (session, Google state, Zer0 pending,
+    mailbox state).
+
+    True when the deployment's public URL is https (``AGENT_PUBLIC_URL`` — hosted on
+    Cloud Run the browser only ever sees https, while the backend itself is reached
+    over plain http on 127.0.0.1 behind the Next.js server), when the request arrived
+    over TLS, or when a proxy says it did (``X-Forwarded-Proto: https``).
+    """
+    from config.settings import get_settings
+
+    if get_settings().public_url.strip().lower().startswith("https://"):
+        return True
+    if _is_https(request):
+        return True
+    if request is None:
+        return False
+    forwarded = request.headers.get("x-forwarded-proto", "")
+    return forwarded.split(",")[0].strip().lower() == "https"
+
+
 def set_session_cookie(
-    response: Response, user_id: str, *, request: Request | None = None
+    response: Response,
+    user_id: str,
+    *,
+    request: Request | None = None,
+    zer0: dict | None = None,
 ) -> None:
     response.set_cookie(
         COOKIE_NAME,
-        issue_session_token(user_id),
+        issue_session_token(user_id, zer0=zer0),
         max_age=COOKIE_MAX_AGE,
         httponly=True,
         samesite="lax",
-        # `secure` follows the scheme so the cookie is never sent in clear
-        # over an https deployment.
-        secure=_is_https(request),
+        # Never sent in clear over an https deployment (see `cookie_secure`).
+        secure=cookie_secure(request),
         path="/",
     )
 
@@ -109,24 +161,38 @@ def require_user_id(request: Request) -> str:
     return uid
 
 
+def _mailbox_json(account) -> dict:
+    return {
+        "id": account.id,
+        "address": account.google_email,
+        "purpose": account.purpose,
+        "status": account.status,
+        "connected_at": iso(account.connected_at),
+        "last_used_at": iso(account.last_used_at),
+    }
+
+
 @router.get("/api/me")
 def me(
+    request: Request,
     user_id: str = Depends(require_user_id),
     session: Session = Depends(get_session),
 ) -> dict:
     """spec/api.md: user + gmail connection status (connected/needs_reconnect/none).
 
+    Phase 4 adds ``zer0: {tenant, sub, roles}`` (null for a legacy Google session)
+    and ``mailboxes`` (every connected mailbox); ``gmail`` = the primary mailbox.
     Scoped to the session's user — another user's connection is unreachable here.
     """
-    from db.models import GmailAccount, User
+    from channels.gmail.store import list_user_mailboxes
+    from db.models import User
 
     user = session.get(User, user_id)
     if user is None:
         raise api_error(SIGNED_OUT, "Session refers to an unknown user.", 401)
 
-    account = session.execute(
-        select(GmailAccount).where(GmailAccount.user_id == user_id)
-    ).scalars().first()
+    mailboxes = list_user_mailboxes(session, user_id)
+    account = next((m for m in mailboxes if m.purpose == "primary"), None)
 
     gmail = (
         {"status": "none", "email": None, "connected_at": None}
@@ -147,5 +213,7 @@ def me(
                 "picture_url": user.picture_url,
             },
             "gmail": gmail,
+            "zer0": session_zer0(request),
+            "mailboxes": [_mailbox_json(m) for m in mailboxes],
         }
     )
