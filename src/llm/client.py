@@ -435,12 +435,47 @@ def _aggregate_usage(calls: Sequence[LLMResult], model_id: str, attempts: int) -
     )
 
 
+#: JSON Schema keywords Claude structured outputs reject (400 "For 'number'
+#: type, properties maximum, minimum are not supported"). They are moved into
+#: the field description on the wire; the local validator keeps enforcing them.
+_UNSUPPORTED_WIRE_KEYWORDS = (
+    "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf",
+    "minLength", "maxLength",
+)
+
+
+def _wire_schema(node: Any) -> Any:
+    """Copy of ``node`` without the keywords Claude rejects, noted in ``description``."""
+    if isinstance(node, list):
+        return [_wire_schema(x) for x in node]
+    if not isinstance(node, Mapping):
+        return node
+    out: dict[str, Any] = {}
+    limits: list[str] = []
+    for key, value in node.items():
+        if key in _UNSUPPORTED_WIRE_KEYWORDS and not isinstance(value, (Mapping, list)):
+            limits.append(f"{key}: {value}")
+        elif key in ("properties", "$defs", "definitions") and isinstance(value, Mapping):
+            out[key] = {k: _wire_schema(v) for k, v in value.items()}
+        else:
+            out[key] = _wire_schema(value)
+    if limits:
+        desc = str(out.get("description", "")).strip()
+        note = "(" + ", ".join(limits) + ")"
+        out["description"] = f"{desc} {note}".strip()
+    return out
+
+
 def _batch_schema(item_schema: Mapping[str, Any]) -> dict[str, Any]:
-    """The wire-level ``response_format`` schema: ``{"results": [<item>, ...]}``."""
+    """The wire-level ``response_format`` schema: ``{"results": [<item>, ...]}``.
+
+    Unsupported limits are stripped for the model (see ``_wire_schema``); the
+    caller validates every item against the full ``item_schema``.
+    """
     return {
         "type": "object",
         "required": ["results"],
-        "properties": {"results": {"type": "array", "items": dict(item_schema)}},
+        "properties": {"results": {"type": "array", "items": _wire_schema(item_schema)}},
         "additionalProperties": False,
     }
 
