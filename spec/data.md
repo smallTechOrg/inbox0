@@ -102,7 +102,9 @@ This is the allowlist `get_invoice_document` checks.
 
 ### document_fetches (audit; never bytes)
 `id`, `user_id`, `mailbox`, `message_id`, `part` (attachment part id or `body`), `caller`, `act_sub`, `mime`,
-`size_bytes`, `sha256`, `outcome` (`ok` | `refused` | `error`), `reason` (nullable), `fetched_at`.
+`size_bytes`, `sha256`, `outcome` (`ok` | `refused` | `error`), `reason` (nullable), `fetched_at`, `source`
+(nullable; `attachment` | `hosted_link` | `body_render` on `ok`), `link_host` (nullable; host only, never a URL —
+migration `0004_document_fetch_source`).
 
 ### llm_calls (changed)
 Adds `purpose` (`triage` | `invoice_finder`, default `triage`) and `routed_provider` (nullable); `run_id` nullable

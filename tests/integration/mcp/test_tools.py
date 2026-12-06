@@ -85,11 +85,35 @@ def test_account0_body_receipt_is_rendered_to_pdf(client, mcp_env, db_session):
     pdf = base64.b64decode(doc["data_base64"])
     assert pdf.startswith(b"%PDF") and doc["mime"] == "application/pdf"
     assert doc["rendered_from_body"] is True
+    assert (doc["source"], doc["link_host"]) == ("body_render", None)
     assert doc["sha256"] == hashlib.sha256(pdf).hexdigest()
     text = "\n".join(p.extract_text() for p in PdfReader(io.BytesIO(pdf)).pages)
     assert "1,180.00" in text
     row = _fetch_rows(db_session)[-1]
     assert (row.outcome, row.part, row.caller) == ("ok", "body", "account0")
+
+
+def test_account0_body_receipt_with_stripe_link_returns_hosted_pdf(client, mcp_env, db_session, monkeypatch,
+                                                                    tmp_path):
+    import invoices.hosted_link as hosted_link
+    from tests.integration.invoices.test_documents import STRIPE_PDF, _with_receipt_link, stripe_fetcher
+
+    _with_receipt_link(monkeypatch, tmp_path)
+    fetcher = stripe_fetcher()
+    monkeypatch.setattr(hosted_link, "FETCHER", fetcher)
+    found = ok(call(client, "find_invoices", MONTH, bearer=ACCOUNT0_TOKEN, identity=delegated(mcp_env)))
+    receipt = next(c for c in found["candidates"] if c["message_id"] == "t-002-swiftpay-receipt")
+    assert receipt["body_candidate"] is True and fetcher.calls == []  # finding never follows links
+
+    doc = ok(call(client, "get_invoice_document",
+                  {"mailbox": TOOLS, "message_id": "t-002-swiftpay-receipt", "body": True},
+                  bearer=ACCOUNT0_TOKEN, identity=delegated(mcp_env)))
+    assert base64.b64decode(doc["data_base64"]) == STRIPE_PDF
+    assert (doc["source"], doc["link_host"], doc["rendered_from_body"]) == ("hosted_link", "pay.stripe.com", False)
+    assert doc["mime"] == "application/pdf" and doc["sha256"] == hashlib.sha256(STRIPE_PDF).hexdigest()
+    row = _fetch_rows(db_session)[-1]
+    assert (row.outcome, row.caller, row.source, row.link_host) == ("ok", "account0", "hosted_link",
+                                                                     "pay.stripe.com")
 
 
 def test_document_refusals_from_the_service_are_tool_errors(client, mcp_env, db_session):

@@ -11,6 +11,9 @@ spec/architecture.md › Privacy Boundary › Amendment (Phase 4 / P13):
    returned base64-encoded; no DB column, file, cache or log line holds them.
    One ``document_fetches`` row per attempt records size + SHA-256 only.
 4. **HTML receipts** — rendered to PDF in memory (:mod:`invoices.render`).
+4a. **Hosted invoice links** — before rendering, the already-read HTML is handed to
+   :mod:`invoices.hosted_link`, which may return the PDF behind an allowlisted Stripe
+   receipt/invoice link (host-only audit); any failure falls back to rule 4.
 5. **Code-path isolation** — this module does not import ``llm``; an
    import-lint test enforces it and that nothing else calls ``attachments()``
    or reads a body.
@@ -82,6 +85,8 @@ def _audit(
     mime: str | None = None,
     size: int | None = None,
     sha256: str | None = None,
+    source: str | None = None,
+    link_host: str | None = None,
 ) -> None:
     from db.models import DocumentFetch
 
@@ -98,6 +103,8 @@ def _audit(
             sha256=sha256,
             outcome=outcome,
             reason=reason,
+            source=source,
+            link_host=(link_host or None) and link_host[:255],
         )
     )
     db.commit()
@@ -219,7 +226,9 @@ def get_invoice_document(
     caller: str,
     act_sub: str | None,
 ) -> dict:
-    """One candidate document: ``{filename, mime, size, sha256, data_base64, rendered_from_body}``.
+    """One candidate document: ``{filename, mime, size, sha256, data_base64, rendered_from_body, source,
+    link_host}`` — ``source`` is ``attachment`` | ``hosted_link`` | ``body_render``; ``link_host`` is the
+    host a hosted PDF came from (never a URL), else ``None``.
 
     Raises :class:`DocumentRefused` (``outcome=refused``) or
     :class:`DocumentFetchError` (``outcome=error``) with a plain reason; every
@@ -271,33 +280,44 @@ def get_invoice_document(
     if account is None:
         refuse("That mailbox is no longer connected")
 
-    rendered = False
+    source, link_host = "attachment", None
     try:
         if attachment_id:
             data, filename, mime = _read_attachment(db, account, message_id, str(attachment_id))
             filename = filename or listed.get("filename") or "document"
             mime = _norm_mime(mime or listed.get("mime"))
         else:
+            from invoices.hosted_link import fetch_hosted_pdf
             from invoices.render import RenderError, render_email_pdf
 
             content = _read_body(db, account, message_id)
+            hosted = fetch_hosted_pdf(content.get("html")) if content.get("html") else None  # never raises
+            if hosted is not None:
+                content = None  # the body is not needed any more
+                data, mime = hosted.data, "application/pdf"
+                filename = hosted.filename or f"{message_id}.pdf"
+                source, link_host = "hosted_link", hosted.host
+                hosted = None
+            else:
+                source = "body_render"
+                filename, mime = f"{message_id}.pdf", "application/pdf"
             try:
-                data = render_email_pdf(
-                    html=content.get("html"),
-                    text=content.get("text"),
-                    headers={
-                        "from": row.from_addr,
-                        "to": row.to_addrs,
-                        "date": row.email_date.isoformat() if row.email_date else "",
-                        "subject": row.subject,
-                    },
-                    inline_images=content.get("inline") or {},
-                )
+                if source == "body_render":
+                    data = render_email_pdf(
+                        html=content.get("html"),
+                        text=content.get("text"),
+                        headers={
+                            "from": row.from_addr,
+                            "to": row.to_addrs,
+                            "date": row.email_date.isoformat() if row.email_date else "",
+                            "subject": row.subject,
+                        },
+                        inline_images=content.get("inline") or {},
+                    )
             except RenderError as exc:
                 refuse(str(exc), DocumentFetchError)
             finally:
                 content = None  # drop the body as soon as it is rendered
-            filename, mime, rendered = f"{message_id}.pdf", "application/pdf", True
     except DocumentRefused:
         raise
     except MailSourceError as exc:
@@ -320,12 +340,14 @@ def get_invoice_document(
     if size == 0:
         refuse("The document is empty", DocumentFetchError, mime=mime)
     digest = hashlib.sha256(data).hexdigest()
-    _audit(db, outcome="ok", mime=mime, size=size, sha256=digest, **audit)
+    _audit(db, outcome="ok", mime=mime, size=size, sha256=digest, source=source, link_host=link_host, **audit)
     return {
         "filename": filename,
         "mime": mime,
         "size": size,
         "sha256": digest,
         "data_base64": base64.b64encode(data).decode("ascii"),
-        "rendered_from_body": rendered,
+        "rendered_from_body": source == "body_render",
+        "source": source,
+        "link_host": link_host,
     }

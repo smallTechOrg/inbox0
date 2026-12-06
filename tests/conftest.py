@@ -66,6 +66,30 @@ def _reset_settings_singleton():
             setattr(m, attr, None)
 
 
+class _RefusingLinkFetcher:
+    """Stands in for ``invoices.hosted_link.FETCHER``: a hermetic test never fetches a real link."""
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    def __call__(self, url, **_kwargs):
+        self.calls.append(url)
+        raise ConnectionError("network is off in the test suite (inject a fake fetcher)")
+
+
+@pytest.fixture(autouse=True)
+def _no_hosted_link_network(monkeypatch):
+    """The hosted-invoice-link fetcher never reaches the network from a test."""
+    try:
+        import invoices.hosted_link as hosted_link
+    except ImportError:
+        yield None
+        return
+    refusing = _RefusingLinkFetcher()
+    monkeypatch.setattr(hosted_link, "FETCHER", refusing)
+    yield refusing
+
+
 @pytest.fixture(autouse=True)
 def _hermetic_zer0_env(request, monkeypatch):
     """Zer0 sign-in/identity settings from a developer's ``.env`` never reach hermetic tests.

@@ -84,6 +84,11 @@ The "never fetched" rule gets exactly one exception, [invoice-finder](capabiliti
    log line holds them; a scan test asserts this). Only size and SHA-256 are recorded in `document_fetches`.
 4. **HTML receipts** — when the candidate has no attachment, the body is fetched and rendered to PDF in memory for
    that request only (remote resources blocked), under the same rules 1–3.
+4a. **Hosted invoice links** — for a body candidate only, `src/invoices/documents.py` may hand the already-read HTML
+   to `src/invoices/hosted_link.py`, which follows the body's links (manual redirects, ≤ 5 hops, https, no
+   cookies/auth, intermediate bodies unread) and downloads a PDF only from allowlisted Stripe hosts
+   (`pay.stripe.com/receipts/`, `invoice.stripe.com/i/`; `*.stripe.com` for the PDF download); the PDF obeys rules
+   1–3; only the host is logged or audited, never a URL. Any failure falls back to rule 4.
 5. **Code-path isolation** — `src/invoices/documents.py` is the only module that may call
    `attachments.get` or read a body; it does not import `src/llm/`, and an import-lint test enforces both.
 

@@ -25,7 +25,7 @@ Part of the GST invoice pack (cross-repo P13; master plan: account0 `spec/roadma
 |---|---|---|---|
 | `list_mailboxes` | none | `mailboxes` [`address`, `purpose`, `status`, `connected_at`, `last_used_at`], `url` (dashboard) | viewer; delegated scope `inbox0:invoices.read`; `readOnlyHint: true` |
 | `find_invoices` | `month` (`YYYY-MM`), `days_before?`, `days_after?`, `timezone?`, `mailboxes?`, `page_token?` | `find_id`, `month`, `window` {`from`, `to`}, `mailboxes` [`address`, `searched`, `messages_scanned`, `candidates`, `error`], `candidates` [see invoice-finder.md Outputs], `next_page_token`, `url` | viewer; delegated scope `inbox0:invoices.read`; `readOnlyHint: true` |
-| `get_invoice_document` | `mailbox`, `message_id`, and exactly one of `attachment_id` (inbox0's stable part id from `find_invoices`) or `body: true` | `filename`, `mime`, `size`, `sha256`, `data_base64`, `rendered_from_body` (bool) | viewer; **delegated-only**: `act.sub` must be `account0` and `scope` must contain `inbox0:invoices.read`; `readOnlyHint: true` |
+| `get_invoice_document` | `mailbox`, `message_id`, and exactly one of `attachment_id` (inbox0's stable part id from `find_invoices`) or `body: true` | `filename`, `mime`, `size`, `sha256`, `data_base64`, `rendered_from_body` (bool), `source` (`attachment` \| `hosted_link` \| `body_render`), `link_host` (host only, or null) | viewer; **delegated-only**: `act.sub` must be `account0` and `scope` must contain `inbox0:invoices.read`; `readOnlyHint: true` |
 
 ## External Calls
 | System | Operation | On Failure |

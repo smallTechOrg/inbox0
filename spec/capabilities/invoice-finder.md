@@ -31,6 +31,7 @@ Part of the GST invoice pack (cross-repo P13; master plan: account0 `spec/roadma
 | System | Operation | On Failure |
 |---|---|---|
 | Gmail API | `users.messages.list` with `q` (below), `includeSpamTrash=false`; `users.messages.get` `format=metadata` / `fields`-masked `format=full` for part names | that mailbox reported with `error` (`needs_reconnect` / `rate_limited`); others continue |
+| Hosted invoice link (Stripe) | redirect hops of a body link (Location only) + GET `<pay.stripe.com/receipts/…\|invoice.stripe.com/i/…>/pdf` | fall back to the HTML → PDF rendering |
 | Gmail API | `users.messages.attachments.get` (fresh attachment id resolved from the stable part id at fetch time); `users.messages.get format=full` for the body only when `body=true` | `isError` result with a plain reason |
 | router0 (LLM tier) | one metadata-only batch call per ≤ 25 unscreened threads, ≤ 8 calls per find | tier skipped; those threads returned as `unscreened` |
 
@@ -56,6 +57,23 @@ Part of the GST invoice pack (cross-repo P13; master plan: account0 `spec/roadma
 - **HTML receipt → PDF**: for `body=true` inbox0 renders the message's `text/html` part (else `text/plain` in a
   `<pre>`) to PDF in memory for this request only (WeasyPrint; remote URLs blocked — only `cid:` inline images of the
   same message are embedded; a header block shows From, To, Date, Subject).
+- **Hosted invoice link (body candidates only)**: before rendering, `get_invoice_document(body=true)` looks for a
+  hosted invoice/receipt link in the HTML body it already read (the body still never reaches an LLM or a store). It
+  parses the `<a href>` links, puts anchors whose text matches `here|invoice|receipt|download|view`
+  (case-insensitive) first (document order otherwise), and tries at most **3** distinct `https` links. Each link is
+  resolved by following redirects **manually** — at most **5** hops, `https` only, no cookies or auth headers, a
+  plain GET with auto-follow off whose body is never read (only the `Location` header) — until the URL's host is on
+  the allowlist: `pay.stripe.com` with a path starting `/receipts/`, or `invoice.stripe.com` with a path starting
+  `/i/`. The allowlisted page itself is not fetched; the PDF is requested at `<url path>/pdf` (query kept). That
+  download may redirect (≤ 5 hops, `https`) only to the allowlisted hosts or any `*.stripe.com` host (e.g.
+  `files.stripe.com`), and is accepted only with `Content-Type: application/pdf`, `%PDF` magic, ≤ 15 MB, within a
+  20 s timeout. Any failure (no link, non-allowlisted host, loop / too many hops, `http`, non-PDF, oversize,
+  timeout, network error) silently falls back to the HTML → PDF rendering below — never an error to the caller.
+  Logs and the audit row carry the **host only** and the outcome, never a URL or token (URLs carry secrets).
+- Every successful `get_invoice_document` result says what it returned: `source` = `attachment` | `hosted_link` |
+  `body_render`, and `link_host` (the allowlisted host for `hosted_link`, else `null`). The same two values are
+  recorded on the `document_fetches` row. These fields are additive; `rendered_from_body` stays (true only for
+  `body_render`).
 - A mailbox in `needs_reconnect` is skipped and named in the stats; a Gmail 429 backs off (≤ 3 tries) then reports
   `rate_limited`.
 - At most 500 candidates per find (paged 100 per result with `page_token`).
@@ -68,10 +86,15 @@ Part of the GST invoice pack (cross-repo P13; master plan: account0 `spec/roadma
       `document_fetches` row; afterwards no file under the data dir and no DB column contains the bytes (scan test).
 - [ ] `get_invoice_document` for a message that was never a candidate, or without `act`, is refused.
 - [ ] The body rendering of the HTML receipt is a valid PDF whose text layer contains the receipt's amount.
+- [ ] A body candidate whose "here" link is a click-tracking redirect to `pay.stripe.com/receipts/…` returns the
+      Stripe PDF with `source=hosted_link`, `link_host=pay.stripe.com` (fake fetcher, no network); a non-allowlisted
+      final host, a redirect loop, `http`, a non-PDF or an oversize response each fall back to `source=body_render`.
 - [ ] A payload-spy test proves no LLM request from the finder contains a body, attachment bytes or rendered text.
 - [ ] One real router0 call classifies a metadata batch (gate).
 
 > **Assumed:** a body rendering is the only time inbox0 reads an email body; it happens only for a candidate already
 > selected from metadata, on account0's request, and the text never reaches any inbox0 LLM or store.
+> **Assumed:** Stripe serves a hosted receipt's / invoice's PDF at the page URL + `/pdf` (unverified against a live
+> page at spec time; the fallback keeps the old behaviour if it is wrong).
 > **Assumed:** WeasyPrint (needs Pango in the container) is acceptable; xhtml2pdf is the fallback if the image
 > build cannot carry Pango.

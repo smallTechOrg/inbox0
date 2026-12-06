@@ -54,7 +54,10 @@ def test_fresh_db_upgrades_to_head_with_every_p13_table_and_column(alembic_db):
     assert ("find_run_id", "mailbox", "message_id") in cand_uniques
     with engine.connect() as conn:
         rev = conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert rev == "0003_mailboxes_invoice_finder"
+    assert rev == "0004_document_fetch_source"
+    # 0004: document_fetches.source + link_host (nullable)
+    fetches = _columns(engine, "document_fetches")
+    assert fetches["source"]["nullable"] is True and fetches["link_host"]["nullable"] is True
 
 
 def test_db_at_0002_with_data_keeps_the_mailbox_as_primary(alembic_db):

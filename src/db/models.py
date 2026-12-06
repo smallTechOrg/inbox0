@@ -381,3 +381,6 @@ class DocumentFetch(Base):
     outcome: Mapped[str] = mapped_column(String(16), nullable=False)  # ok|refused|error
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     fetched_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, nullable=False)
+    # attachment | hosted_link | body_render (ok rows); link_host = host only, never a URL
+    source: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    link_host: Mapped[str | None] = mapped_column(String(255), nullable=True)

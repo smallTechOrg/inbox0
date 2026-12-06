@@ -71,12 +71,13 @@ def test_attachment_bytes_exact_audited_and_never_persisted(found, db_session, t
     assert result == {
         "filename": "INV-7781.pdf", "mime": "application/pdf", "size": len(fixture),
         "sha256": result["sha256"], "data_base64": result["data_base64"],
-        "rendered_from_body": False,
+        "rendered_from_body": False, "source": "attachment", "link_host": None,
     }
     rows = _fetch_rows(db_session)
     assert len(rows) == 1
     row = rows[0]
     assert (row.outcome, row.part, row.caller, row.act_sub) == ("ok", "2", "account0", "account0")
+    assert (row.source, row.link_host) == ("attachment", None)
     assert (row.size_bytes, row.sha256, row.mime) == (len(fixture), result["sha256"], "application/pdf")
 
     # --- the scan: no DB column, no file under the data dir / tmp DB dir holds the bytes
@@ -124,8 +125,10 @@ def test_html_receipt_body_renders_to_pdf_with_amount(found, db_session, monkeyp
     assert "1,180.00" in text
     assert "Payment received" in text  # header block subject / body heading
     assert "receipts@swiftpay.test" in text  # header block From
+    assert (result["source"], result["link_host"]) == ("body_render", None)
     row = _fetch_rows(db_session)[-1]
     assert (row.outcome, row.part, row.size_bytes) == ("ok", "body", len(pdf))
+    assert (row.source, row.link_host) == ("body_render", None)
     # the rendered text never lands in the DB
     db_session.expire_all()
     from db.models import DocumentFetch
@@ -384,3 +387,99 @@ def test_real_gmail_needs_reconnect_is_error_outcome(monkeypatch, db_session):
     with pytest.raises(DocumentFetchError, match="Reconnect"):
         _get(db_session, mailbox="real@example.com", message_id="gm1", attachment_id="1")
     assert _fetch_rows(db_session)[-1].outcome == "error"
+
+
+# ---------------------------------------------------------------------------
+# Hosted invoice link (Stripe) for body candidates — fake fetcher, no network
+# ---------------------------------------------------------------------------
+
+STRIPE_PDF = b"%PDF-1.7\nZIFIXTURE-STRIPE-RECEIPT-PDF\n%%EOF"
+TRACK = "https://click.swiftpay.test/ls/click?upn=TRACKTOKEN77"
+RECEIPT = "https://pay.stripe.com/receipts/invoices/CAcaSECRETRECEIPT?s=ap"
+
+
+def _with_receipt_link(monkeypatch, tmp_path, href=TRACK):
+    """A copy of the fake Gmail fixtures whose Swiftpay receipt links its hosted receipt ("here")."""
+    import json
+    import shutil
+
+    root = tmp_path / "fake_gmail_links"
+    shutil.copytree(FIXTURE_DIR, root)
+    path = root / TOOLS / "t-002-swiftpay-receipt.json"
+    msg = json.loads(path.read_text(encoding="utf-8"))
+    msg["html"] = msg["html"].replace(
+        "<p>Thank you", f'<p>You can view your receipt <a href="{href}">here</a>.</p><p>Thank you')
+    path.write_text(json.dumps(msg), encoding="utf-8")
+    use_fake_gmail(monkeypatch, root)
+
+
+def stripe_fetcher(final=RECEIPT, pdf=STRIPE_PDF, ctype="application/pdf"):
+    from invoices.hosted_link import HttpResponse, pdf_url
+
+    calls = []
+
+    def fetch(url, *, read_body, max_bytes, timeout):
+        calls.append((url, read_body))
+        if url == TRACK:
+            return HttpResponse(302, {"location": final})
+        if url == pdf_url(final):
+            return HttpResponse(200, {"content-type": ctype}, pdf)
+        raise ConnectionError("unexpected url")
+
+    fetch.calls = calls
+    return fetch
+
+
+def test_body_candidate_follows_tracking_link_to_stripe_pdf(found, db_session, monkeypatch, tmp_path, caplog):
+    import logging
+
+    import invoices.hosted_link as hosted_link
+
+    caplog.set_level(logging.DEBUG)
+    _with_receipt_link(monkeypatch, tmp_path)
+    fetcher = stripe_fetcher()
+    monkeypatch.setattr(hosted_link, "FETCHER", fetcher)
+    result = _get(db_session, mailbox=TOOLS, message_id="t-002-swiftpay-receipt", body=True)
+    assert base64.b64decode(result["data_base64"]) == STRIPE_PDF
+    assert (result["source"], result["link_host"]) == ("hosted_link", "pay.stripe.com")
+    assert result["rendered_from_body"] is False and result["mime"] == "application/pdf"
+    assert result["filename"] == "t-002-swiftpay-receipt.pdf"
+    assert result["sha256"] == hashlib.sha256(STRIPE_PDF).hexdigest()
+    assert fetcher.calls[0] == (TRACK, False)
+    row = _fetch_rows(db_session)[-1]
+    assert (row.outcome, row.part, row.source, row.link_host) == ("ok", "body", "hosted_link", "pay.stripe.com")
+    # no URL / token in the audit or the logs
+    from db.models import DocumentFetch
+
+    db_session.expire_all()
+    dump = repr([vars(r) for r in db_session.query(DocumentFetch).all()]) + caplog.text
+    for secret in ("TRACKTOKEN77", "CAcaSECRETRECEIPT", "https://", BODY_MARKER):
+        assert secret not in dump
+
+
+@pytest.mark.parametrize("fetcher_kwargs", [
+    {"final": "https://evil.example/receipts/x"},
+    {"ctype": "text/html"},
+    {"pdf": b"<html>login</html>"},
+], ids=["non-allowlisted-host", "non-pdf-type", "no-pdf-magic"])
+def test_hosted_link_failure_falls_back_to_body_render(found, db_session, monkeypatch, tmp_path, fetcher_kwargs):
+    import invoices.hosted_link as hosted_link
+
+    _with_receipt_link(monkeypatch, tmp_path)
+    monkeypatch.setattr(hosted_link, "FETCHER", stripe_fetcher(**fetcher_kwargs))
+    result = _get(db_session, mailbox=TOOLS, message_id="t-002-swiftpay-receipt", body=True)
+    assert (result["source"], result["link_host"], result["rendered_from_body"]) == ("body_render", None, True)
+    assert base64.b64decode(result["data_base64"]).startswith(b"%PDF")
+    assert base64.b64decode(result["data_base64"]) != STRIPE_PDF
+    row = _fetch_rows(db_session)[-1]
+    assert (row.outcome, row.source, row.link_host) == ("ok", "body_render", None)
+
+
+def test_attachment_request_never_follows_links(found, db_session, monkeypatch, tmp_path):
+    import invoices.hosted_link as hosted_link
+
+    _with_receipt_link(monkeypatch, tmp_path)
+    fetcher = stripe_fetcher()
+    monkeypatch.setattr(hosted_link, "FETCHER", fetcher)
+    result = _get(db_session, mailbox=TOOLS, message_id="t-001-cloudnine-invoice", attachment_id="2")
+    assert result["source"] == "attachment" and fetcher.calls == []
