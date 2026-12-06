@@ -34,7 +34,9 @@ from api._common import (
     signed_out,
 )
 from db.models import Category, SenderProfile, ThreadDecision
+from channels.gmail.labels import label_name_for
 from db.seed import VALID_RULES, ensure_default_taxonomy
+from tools.invoices import INVOICES_LABEL
 from db.session import get_session
 
 router = APIRouter()
@@ -82,6 +84,10 @@ def _serialize(cat: Category) -> dict:
         "is_needs_review": cat.is_needs_review,
         "position": cat.position,
         "created_at": iso(cat.created_at),
+        "parent_id": cat.parent_id,
+        "label_name": cat.gmail_label_name or label_name_for(cat.name),
+        "label_fixed": bool(cat.gmail_label_name),
+        "auto_apply": bool(cat.auto_apply),
     }
 
 
@@ -198,15 +204,28 @@ def edit_category(
                 CONFLICT,
                 '"Needs review" is reserved: its rule is fixed to label_only.',
             )
+        if cat.gmail_label_name == INVOICES_LABEL and rule != "label_only":
+            raise api_error(
+                CONFLICT,
+                f'"{cat.name}" feeds the {INVOICES_LABEL} label for account0: '
+                "its rule is fixed to label_only (never archived).",
+            )
         cat.rule = rule
+
+    if "auto_apply" in body:
+        if not isinstance(body["auto_apply"], bool):
+            raise api_error(VALIDATION_ERROR, "auto_apply must be true or false")
+        cat.auto_apply = body["auto_apply"]
 
     if "name" in body:
         name = _clean_name(body["name"])
         _assert_name_free(session, user_id, name, exclude_id=cat.id)
         cat.name = name
         # The ZI/ Gmail label follows the name; it is (re)created lazily on
-        # first use by the run, so a stale label id must not be reused.
-        cat.gmail_label_id = None
+        # first use by the run, so a stale label id must not be reused. A fixed
+        # label (Finance/Invoices — the account0 contract) never follows a rename.
+        if not cat.gmail_label_name:
+            cat.gmail_label_id = None
 
     if "description" in body:
         cat.description = _clean_description(body["description"])
@@ -226,6 +245,20 @@ def delete_category(
 
     if cat.is_needs_review:
         raise api_error(CONFLICT, '"Needs review" is reserved and cannot be deleted.')
+
+    children = int(
+        session.execute(
+            select(func.count(Category.id)).where(
+                Category.user_id == user_id, Category.parent_id == cat.id
+            )
+        ).scalar_one()
+        or 0
+    )
+    if children:
+        raise api_error(
+            CONFLICT,
+            f'"{cat.name}" has sub-categories (e.g. Invoices) and cannot be deleted.',
+        )
 
     if merge_into is not None:
         # spec/api.md: merge-on-delete arrives in Phase 2. Refused loudly.

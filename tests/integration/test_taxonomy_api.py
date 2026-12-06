@@ -24,6 +24,7 @@ BOB = "test-user-bob"
 
 SEED_NAMES = [
     "Finance",
+    "Invoices",
     "Newsletters",
     "Notifications",
     "Personal",
@@ -128,13 +129,13 @@ class TestSeedAndList:
         # gmail labels are created lazily — none yet.
         assert all(c["gmail_label_id"] is None for c in cats)
         # DB state: the rows really exist.
-        assert len(_categories(ALICE)) == 7
+        assert len(_categories(ALICE)) == 8
 
     def test_get_is_idempotent(self, client, sign_in):
         sign_in(ALICE)
         client.get("/api/taxonomy")
         res = client.get("/api/taxonomy")
-        assert len(res.json()["data"]["categories"]) == 7
+        assert len(res.json()["data"]["categories"]) == 8
 
 
 class TestCrud:
@@ -154,7 +155,7 @@ class TestCrud:
         assert cat["is_needs_review"] is False
         row = next(r for r in _categories(ALICE) if r.id == cat["id"])
         assert row.rule == "label_and_archive"
-        assert row.position == 7  # appended after the 7 seeds
+        assert row.position == 8  # appended after the 8 seeds
 
         # rename + description edit
         res = client.patch(

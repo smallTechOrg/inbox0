@@ -364,6 +364,48 @@ class GmailAdapter(ChannelAdapter):
                 break
         return items[:limit]
 
+    #: Partial-response mask: filenames + mime types only. Gmail strips every
+    #: ``body`` member server-side, so no body or attachment bytes are transmitted
+    #: (spec/architecture.md § Privacy Boundary).
+    ATTACHMENT_FIELDS = (
+        "messages(id,payload(filename,mimeType,parts(filename,mimeType,"
+        "parts(filename,mimeType,parts(filename,mimeType,parts(filename,mimeType))))))"
+    )
+
+    def _fetch_attachment_meta(self, thread_id: str) -> list[str]:
+        raw = self._execute(
+            self._worker_service().users().threads().get(
+                userId="me", id=thread_id, format="full", fields=self.ATTACHMENT_FIELDS
+            )
+        )
+        return attachment_entries(raw or {})
+
+    def attachment_metadata(self, thread_ids: list[str]) -> dict[str, list[str]]:
+        """``thread_id -> ["filename|mime", ...]`` — metadata only, never content.
+
+        Best-effort per thread: a failed fetch yields no entry (the thread is then
+        simply not eligible for the Invoices label), never a failed run — except a
+        revoked token, which must surface as reconnect.
+        """
+        out: dict[str, list[str]] = {}
+        if not thread_ids:
+            return out
+        workers = self._max_workers if self._service_factory is not None else 1
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = {pool.submit(self._fetch_attachment_meta, t): t for t in thread_ids}
+            for future in as_completed(futures):
+                try:
+                    out[futures[future]] = future.result()
+                except ReauthRequired:
+                    raise
+                except Exception as exc:  # noqa: BLE001 — best-effort metadata
+                    log.warning(
+                        "gmail.attachment_meta_failed",
+                        thread_id=futures[future],
+                        error=str(exc),
+                    )
+        return out
+
     def fetch_thread_body(self, external_thread_id: str) -> str:
         """Full thread text, in memory only — the caller must never persist it."""
         thread = self._execute(
@@ -547,6 +589,24 @@ def _accumulate_recipients(
         signal.ever_replied = True
         if signal.last_replied_at is None or sent_at > signal.last_replied_at:
             signal.last_replied_at = sent_at
+
+
+def attachment_entries(thread: dict) -> list[str]:
+    """Walk a fields-masked thread payload → ``["filename|mime", ...]`` (deduped)."""
+    entries: list[str] = []
+
+    def walk(part: dict) -> None:
+        name = (part.get("filename") or "").strip()
+        if name:
+            entry = f"{name}|{(part.get('mimeType') or '').lower()}"
+            if entry not in entries:
+                entries.append(entry)
+        for child in part.get("parts") or []:
+            walk(child)
+
+    for message in thread.get("messages") or []:
+        walk(message.get("payload") or {})
+    return entries
 
 
 def _extract_text(thread: dict) -> str:

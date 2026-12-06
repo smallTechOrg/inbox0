@@ -12,6 +12,7 @@ BODY_SENTINEL = "PRIVACY-SENTINEL-b0dy-must-never-reach-an-llm-7f3a"
 #: Privacy-allowed classifier fields, verbatim from spec/architecture.md.
 ALLOWED_CLASSIFIER_FIELDS = {
     "thread_id",
+    "attachments",         # filename|mime metadata only (finance-invoices-label)
     "gmail_thread_id",
     "list_unsubscribe_present",
     "thread_message_count",

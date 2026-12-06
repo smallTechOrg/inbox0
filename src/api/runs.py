@@ -120,15 +120,17 @@ def label_lookup_for_user(session: Session, user_id: str) -> dict[str, str]:
     from channels.gmail.mutations import gmail_writes_disabled
 
     rows = session.execute(
-        select(Category.name, Category.gmail_label_id).where(Category.user_id == user_id)
+        select(Category.name, Category.gmail_label_id, Category.gmail_label_name).where(
+            Category.user_id == user_id
+        )
     ).all()
     lookup: dict[str, str] = {}
-    for name, label_id in rows:
+    for name, label_id, fixed_label in rows:
         if not label_id and gmail_writes_disabled():
             label_id = f"simulated-{name}"
         if label_id:
             lookup[name] = label_id
-            lookup[label_name_for(name)] = label_id
+            lookup[fixed_label or label_name_for(name)] = label_id
     return lookup
 
 

@@ -134,6 +134,7 @@ def _pending_decisions(user_id: str) -> list[Decision]:
                 needs_review=d.needs_review,
                 subject=d.subject,
                 sender=d.sender,
+                source=d.source or "llm",
             )
             for d, name in rows
             if d.gmail_thread_id not in mutated
@@ -158,6 +159,8 @@ def _load_taxonomy(user_id: str) -> list[TaxonomyEntry]:
                 description=c.description or "",
                 rule=c.rule,
                 is_needs_review=bool(c.is_needs_review),
+                gmail_label_name=c.gmail_label_name,
+                parent_id=c.parent_id,
             )
             for c in rows
         ]
@@ -187,7 +190,7 @@ def _save_decision(user_id: str, run_id: str, decision: Decision) -> None:
             existing.reason = decision.reason
             existing.needs_review = decision.needs_review
             existing.undone = False
-            existing.source = "llm"
+            existing.source = decision.source
             return
         db.add(
             ThreadDecision(
@@ -201,9 +204,32 @@ def _save_decision(user_id: str, run_id: str, decision: Decision) -> None:
                 confidence=decision.confidence,
                 reason=decision.reason,
                 needs_review=decision.needs_review,
-                source="llm",
+                source=decision.source,
             )
         )
+
+
+def _invoice_senders(user_id: str) -> set[str]:
+    """Senders with ≥ SENDER_HISTORY_THRESHOLD non-undone Invoices decisions."""
+    from sqlalchemy import func
+
+    from db.models import Category, ThreadDecision
+    from db.session import create_db_session
+    from tools.invoices import INVOICES_LABEL, SENDER_HISTORY_THRESHOLD
+
+    with create_db_session() as db:
+        rows = (
+            db.query(func.lower(ThreadDecision.sender), func.count(ThreadDecision.id))
+            .join(Category, ThreadDecision.category_id == Category.id)
+            .filter(
+                ThreadDecision.user_id == user_id,
+                ThreadDecision.undone == False,  # noqa: E712
+                Category.gmail_label_name == INVOICES_LABEL,
+            )
+            .group_by(func.lower(ThreadDecision.sender))
+            .all()
+        )
+        return {r[0] for r in rows if r[0] and r[1] >= SENDER_HISTORY_THRESHOLD}
 
 
 def _apply_mutation(user_id: str, run_id: str, gmail_thread_id: str,
@@ -351,6 +377,7 @@ def default_deps() -> TriageDeps:
         save_decision=_save_decision,
         classify=_classify,
         apply_mutation=_apply_mutation,
+        invoice_senders=_invoice_senders,
         publish_event=_publish_event,
         update_run=_update_run,
         batch_size=get_settings().llm_batch_size,

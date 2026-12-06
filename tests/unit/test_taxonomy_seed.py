@@ -23,6 +23,7 @@ USER_ID = "test-user-seed"
 
 EXPECTED_NAMES = (
     "Finance",
+    "Invoices",
     "Newsletters",
     "Notifications",
     "Personal",
@@ -46,7 +47,7 @@ class TestSeedSet:
         db_session.commit()
         rows = _categories(db_session)
 
-        assert created == len(DEFAULT_TAXONOMY) == 7
+        assert created == len(DEFAULT_TAXONOMY) == 8
         assert tuple(r.name for r in rows) == EXPECTED_NAMES == DEFAULT_CATEGORY_NAMES
         assert all(r.rule in VALID_RULES for r in rows)
         assert all(r.description for r in rows)  # classifier guidance is never empty

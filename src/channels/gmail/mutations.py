@@ -211,6 +211,38 @@ class GmailMutator:
         return self.apply(INVERSE_MUTATION[op], thread_id, label_id=label_id, reason=reason)
 
 
+#: The Gmail write mode (spec/architecture.md § Gmail Write Mode).
+GMAIL_WRITE_MODE = "labels_for_promoted_categories"
+#: Ops that may ever go live in this slice. Archiving stays dry-run.
+LIVE_CAPABLE_MUTATIONS: tuple[str, ...] = (MUTATION_ADD_LABEL, MUTATION_REMOVE_LABEL)
+
+
+def category_for_label(db, *, user_id: str, label_name: str | None):
+    """The user's category whose Gmail label is ``label_name`` (or None)."""
+    if not label_name:
+        return None
+    from db.models import Category
+    from channels.gmail.labels import LABEL_PREFIX
+
+    rows = db.query(Category).filter(Category.user_id == user_id).all()
+    for cat in rows:
+        if cat.gmail_label_name and cat.gmail_label_name == label_name:
+            return cat
+    for cat in rows:
+        if not cat.gmail_label_name and f"{LABEL_PREFIX}{cat.name}" == label_name:
+            return cat
+    return None
+
+
+def live_write_allowed(db, *, user_id: str, action: str, label_name: str | None) -> bool:
+    """True only for a label op on a category the user promoted ("Apply labels in
+    Gmail" → ``auto_apply``). Everything else is dry-run (audited, simulated)."""
+    if action not in LIVE_CAPABLE_MUTATIONS:
+        return False
+    cat = category_for_label(db, user_id=user_id, label_name=label_name)
+    return bool(cat is not None and cat.auto_apply)
+
+
 def execute_mutation(
     db,
     *,
@@ -223,10 +255,11 @@ def execute_mutation(
 ) -> dict:
     """The triage-graph entry point (graph/runner contract, spec/roadmap.md).
 
-    Validates the op, writes the ``mutations`` audit row FIRST on the caller's
-    session, then applies the Gmail write through :class:`GmailMutator` (which
-    also enforces the test-isolation guard). ``label_name`` is ensured as a
-    real Gmail label lazily on the live path only.
+    Validates the op, decides live vs dry-run (:func:`live_write_allowed`), writes
+    the ``mutations`` audit row FIRST on the caller's session (with ``simulated``),
+    then — only when live — applies the Gmail write through :class:`GmailMutator`
+    (which also enforces the test-isolation guard). Labels are ensured lazily on
+    the live path only; a nested label (``Finance/Invoices``) gets its parent too.
     """
     if action not in ALLOWED_MUTATIONS:
         raise ForbiddenMutation(
@@ -240,6 +273,8 @@ def execute_mutation(
 
     from db.models import Mutation
 
+    live = live_write_allowed(db, user_id=user_id, action=action, label_name=label_name)
+
     # (1) Audit row FIRST — before Gmail is touched.
     db.add(
         Mutation(
@@ -249,6 +284,7 @@ def execute_mutation(
             action=action,
             label_name=label_name,
             reason=reason or "",
+            simulated=not live,
         )
     )
     db.flush()
@@ -258,8 +294,12 @@ def execute_mutation(
         "gmail_thread_id": gmail_thread_id,
         "label_id": None,
         "reason": reason or "",
+        "live": live,
     }
-    # (2) Test-isolation guard: recorded as applied, Gmail write API untouched.
+    # (2) Dry-run: recorded as applied, Gmail never called.
+    if not live:
+        return {**record, "applied": True, "simulated": True}
+    # (3) Test-isolation guard: recorded as applied, Gmail write API untouched.
     if gmail_writes_disabled():
         return {**record, "applied": True, "simulated": True}
 
@@ -268,20 +308,18 @@ def execute_mutation(
 
     adapter = adapter_for_user(user_id=user_id)
     service = adapter._service  # noqa: SLF001 — serial single-caller use
-    label_id: str | None = None
-    if action in (MUTATION_ADD_LABEL, MUTATION_REMOVE_LABEL):
-        label_id = GmailLabelManager(service).ensure_label(label_name)["id"]
-        if label_id:
-            # Write the lazily-created label id back onto the category so the
-            # undo path can invert add_label rows (api/runs.label_lookup).
-            from db.models import Category
-
-            bare = label_name.split("/", 1)[1] if "/" in label_name else label_name
-            db.query(Category).filter(
-                Category.user_id == user_id,
-                Category.name == bare,
-                Category.gmail_label_id.is_(None),
-            ).update({"gmail_label_id": label_id}, synchronize_session=False)
+    manager = GmailLabelManager(service)
+    if "/" in label_name and not label_name.startswith("ZI/"):
+        # Gmail nests "Finance/Invoices" under an existing "Finance" label.
+        manager.ensure_label(label_name.rsplit("/", 1)[0])
+    label_id = manager.ensure_label(label_name)["id"]
+    if label_id:
+        # Write the lazily-created label id back onto the category so the undo
+        # path can invert add_label rows (api/runs.label_lookup_for_user).
+        cat = category_for_label(db, user_id=user_id, label_name=label_name)
+        if cat is not None and not cat.gmail_label_id:
+            cat.gmail_label_id = label_id
+            db.flush()
     return GmailMutator(service).apply(
         action, gmail_thread_id, label_id=label_id, reason=reason or ""
     )

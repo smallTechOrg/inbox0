@@ -66,6 +66,13 @@ class TaxonomyEntry:
     description: str = ""
     rule: str = "label_only"  # label_only | label_and_archive
     is_needs_review: bool = False
+    #: Fixed Gmail label override (e.g. "Finance/Invoices"); None ⇒ ZI/<name>.
+    gmail_label_name: str | None = None
+    parent_id: str | None = None
+
+    @property
+    def label(self) -> str:
+        return self.gmail_label_name or label_for(self.name)
 
 
 @dataclass(slots=True)
@@ -81,6 +88,8 @@ class Decision:
     # Carried for feed sentences and the thread_decisions row; header data only.
     subject: str = ""
     sender: str = ""
+    #: llm | profile (sender history) | rule (deterministic tier)
+    source: str = "llm"
 
 
 @dataclass(slots=True)

@@ -91,6 +91,21 @@ def undo_run(
 
     for row in rows:
         label_id = None
+        if getattr(row, "simulated", False):
+            # Dry-run row: Gmail was never changed, so its undo never calls Gmail.
+            row.undone_at = _utcnow()
+            record_run_event(
+                session,
+                user_id=user_id,
+                run_id=run.id,
+                type=RunEventType.UNDO_ACTION,
+                sentence=_undo_sentence(row) + " (dry run — Gmail was not changed)",
+                detail={"mutation_id": row.id, "action": row.action,
+                        "label": row.label_name, "simulated": True},
+            )
+            session.commit()
+            reversed_count += 1
+            continue
         if row.action in ("add_label", "remove_label"):
             label_id = label_lookup.get(row.label_name or "")
             if not label_id:

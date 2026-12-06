@@ -21,6 +21,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
+from sqlalchemy import false as sa_false
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -78,6 +79,16 @@ class Category(Base):
     is_needs_review: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, nullable=False)
+    # Sub-categories (e.g. Invoices under Finance) — spec/data.md § categories.
+    parent_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("categories.id"), nullable=True
+    )
+    # Fixed Gmail label override (e.g. "Finance/Invoices"); default is ZI/<name>.
+    gmail_label_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # "Apply labels in Gmail" — the user's explicit promotion to live writes.
+    auto_apply: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=sa_false()
+    )
 
 
 class Run(Base):
@@ -158,6 +169,10 @@ class Mutation(Base):
     action: Mapped[str] = mapped_column(String(32), nullable=False)
     label_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
     reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # True = dry-run: audited, Gmail never called (architecture.md § Gmail Write Mode).
+    simulated: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=sa_false()
+    )
     applied_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, nullable=False)
     undone_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
