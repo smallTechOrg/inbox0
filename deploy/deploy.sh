@@ -145,11 +145,11 @@ step_deploy() {
   note "secrets: required ${REQUIRED_SECRETS[*]}; all candidates ${names[*]} (mounted when they have an enabled version)"
   if [ "$APPLY" -eq 1 ]; then make_secrets_flag; make_env_file
   else note "dry run: Secret Manager is not contacted; --apply resolves which optional secrets have a value"; fi
-  note "scaling: max-instances 1 (in-memory OAuth/Zer0 pending state + run event bus), CPU always allocated, 1 CPU / 1Gi (WeasyPrint)"
+  note "scaling: max-instances 1 (in-memory OAuth/Zer0 pending state + run event bus), request-based billing (org policy custom.denyInstanceBilling), 1 CPU / 1Gi (WeasyPrint)"
   run "gcloud run deploy $SERVICE --project $PROJECT --region $REGION --source . \\
     --service-account $SA \\
     --allow-unauthenticated --no-default-url --port 8080 \\
-    --min-instances 0 --max-instances 1 --no-cpu-throttling --timeout 900 --concurrency 40 --cpu 1 --memory 1Gi --cpu-boost \\
+    --min-instances 0 --max-instances 1 --cpu-throttling --timeout 900 --concurrency 40 --cpu 1 --memory 1Gi --cpu-boost \\
     --network default --subnet default --vpc-egress private-ranges-only \\
     --startup-probe 'httpGet.path=/api/health,httpGet.port=8080,initialDelaySeconds=5,periodSeconds=10,timeoutSeconds=5,failureThreshold=24' \\
     --env-vars-file \"\$ENVFILE\" --set-secrets \"\$SECRETS_FLAG\""
