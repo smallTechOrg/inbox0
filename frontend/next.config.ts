@@ -9,6 +9,9 @@ import type { NextConfig } from 'next'
 const API_ORIGIN = process.env.API_ORIGIN ?? 'http://localhost:8001'
 
 const config: NextConfig = {
+  // Finding a month's invoices across several mailboxes can take a minute; the dev/start
+  // proxy's default 30 s timeout cut it off with a 500 (socket hang up).
+  experimental: { proxyTimeout: 300_000 },
   async rewrites() {
     return [
       { source: '/api/:path*', destination: `${API_ORIGIN}/api/:path*` },
