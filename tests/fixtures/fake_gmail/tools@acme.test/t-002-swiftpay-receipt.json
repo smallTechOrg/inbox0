@@ -1,0 +1,15 @@
+{
+  "thread_id": "th-t-002",
+  "labels": [
+    "INBOX",
+    "CATEGORY_UPDATES"
+  ],
+  "date": "2026-11-12T18:40:00+05:30",
+  "from": "Swiftpay Receipts <receipts@swiftpay.test>",
+  "to": "tools@acme.test",
+  "subject": "Payment received — your receipt for order SP-55120",
+  "snippet": "Payment received: INR 1,180.00 from Acme Tools Pvt Ltd. Receipt no. SP-55120.",
+  "html": "<html><body style=\"font-family: sans-serif\">\n<img src=\"https://tracker.swiftpay.test/open.gif\" width=\"1\" height=\"1\" alt=\"\">\n<h1>Payment received</h1>\n<p>Hi Acme Tools Pvt Ltd,</p>\n<p>We received your payment of <strong>INR 1,180.00</strong> for order SP-55120\n(Cloud backup plan, November 2026). Rs. 1,000.00 + GST 180.00.</p>\n<table><tr><td>Receipt no.</td><td>SP-55120</td></tr>\n<tr><td>Amount paid</td><td>INR 1,180.00</td></tr>\n<tr><td>Paid on</td><td>12 Nov 2026</td></tr></table>\n<p>Thank you — Swiftpay Payments</p>\n<p>Marker: ZIFIXTURE-BODY-RECEIPT-55120</p>\n</body></html>",
+  "text": "Payment received: INR 1,180.00. Receipt no. SP-55120.",
+  "attachments": []
+}

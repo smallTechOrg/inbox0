@@ -1,0 +1,19 @@
+{
+  "thread_id": "th-a-003",
+  "labels": [
+    "TRASH"
+  ],
+  "date": "2026-11-15T09:00:00+05:30",
+  "from": "Old Vendor <billing@oldvendor.test>",
+  "to": "admin@acme.test",
+  "subject": "Invoice OV-12 (duplicate)",
+  "snippet": "Duplicate invoice, please ignore.",
+  "attachments": [
+    {
+      "part_id": "2",
+      "filename": "OV-12.pdf",
+      "mime": "application/pdf",
+      "file": "OV-12.pdf"
+    }
+  ]
+}

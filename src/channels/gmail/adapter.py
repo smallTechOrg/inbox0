@@ -628,3 +628,149 @@ def _extract_text(thread: dict) -> str:
     for message in thread.get("messages") or []:
         walk(message.get("payload") or {})
     return "\n".join(chunks)
+
+
+# ---------------------------------------------------------------------------
+# FakeGmailAdapter — tests/gates only (AGENT_GMAIL_FAKE_DIR)
+# ---------------------------------------------------------------------------
+
+
+class FakeGmailAdapter:
+    """Read-only fake mailbox backed by JSON files (spec/architecture.md § Invoice finder).
+
+    Format (shared with account0's P14 gate fixtures)::
+
+        <dir>/<mailbox>/<message_id>.json = {thread_id, labels, date (RFC 3339), from, to,
+            subject, snippet, html?, text?, attachments: [{part_id, filename, mime, file}]}
+
+    with ``file`` relative to ``<dir>/<mailbox>/``. Used only when
+    ``AGENT_GMAIL_FAKE_DIR`` is set (``invoices.mail_source.mail_source_for``);
+    the app refuses to boot with it on an https public URL.
+
+    Metadata and content are separate on purpose: :meth:`message_metadata`
+    strips ``html``/``text`` and never opens attachment files (only ``stat`` for
+    the size). :meth:`read_body` / :meth:`read_attachment_bytes` are the raw
+    content readers — the import-lint test allows only
+    ``invoices/documents.py`` to call them.
+    """
+
+    channel = "gmail-fake"
+
+    _ID_RE = __import__("re").compile(r"^[A-Za-z0-9._-]{1,128}$")
+
+    def __init__(self, root, mailbox: str) -> None:
+        from pathlib import Path
+
+        self.root = Path(root)
+        self.mailbox = (mailbox or "").strip()
+        if not self.mailbox or "/" in self.mailbox or self.mailbox.startswith("."):
+            raise ChannelError(f"invalid fake mailbox name {mailbox!r}")
+        self.mailbox_dir = self.root / self.mailbox
+
+    @classmethod
+    def from_settings(cls, mailbox: str) -> "FakeGmailAdapter":
+        from config.settings import get_settings
+
+        root = get_settings().gmail_fake_dir.strip()
+        if not root:
+            raise ChannelError("AGENT_GMAIL_FAKE_DIR is not set — the fake Gmail is disabled")
+        return cls(root, mailbox)
+
+    def exists(self) -> bool:
+        return self.mailbox_dir.is_dir()
+
+    def account_email(self) -> str:
+        return self.mailbox
+
+    def list_message_ids(self) -> list[str]:
+        if not self.exists():
+            raise ChannelError(f"no fake mailbox directory for {self.mailbox}")
+        return sorted(p.stem for p in self.mailbox_dir.glob("*.json") if p.is_file())
+
+    def _message_path(self, message_id: str):
+        if not isinstance(message_id, str) or not self._ID_RE.match(message_id):
+            raise ChannelError(f"invalid message id {message_id!r}")
+        path = self.mailbox_dir / f"{message_id}.json"
+        if not path.is_file():
+            raise ChannelError(f"message {message_id} not found in {self.mailbox}")
+        return path
+
+    def _load(self, message_id: str) -> dict:
+        import json
+
+        with self._message_path(message_id).open(encoding="utf-8") as fh:
+            return json.load(fh)
+
+    def _attachment_path(self, entry: dict):
+        rel = str(entry.get("file") or "")
+        path = (self.mailbox_dir / rel).resolve()
+        base = self.mailbox_dir.resolve()
+        if not rel or base not in path.parents:
+            raise ChannelError("attachment file must live inside the mailbox directory")
+        return path
+
+    def message_metadata(self, message_id: str) -> dict:
+        """Headers, labels, snippet and attachment metadata — never body or bytes."""
+        raw = self._load(message_id)
+        attachments = []
+        for entry in raw.get("attachments") or []:
+            try:
+                size = self._attachment_path(entry).stat().st_size
+            except (OSError, ChannelError):
+                size = 0
+            attachments.append(
+                {
+                    "part_id": str(entry.get("part_id") or ""),
+                    "filename": str(entry.get("filename") or ""),
+                    "mime": str(entry.get("mime") or "").lower(),
+                    "size": int(size),
+                }
+            )
+        return {
+            "id": message_id,
+            "thread_id": str(raw.get("thread_id") or message_id),
+            "labels": [str(x) for x in raw.get("labels") or []],
+            "date": str(raw.get("date") or ""),
+            "from": str(raw.get("from") or ""),
+            "to": str(raw.get("to") or ""),
+            "subject": str(raw.get("subject") or ""),
+            "snippet": str(raw.get("snippet") or ""),
+            "attachments": attachments,
+        }
+
+    # --- raw content readers: invoices/documents.py ONLY (import-lint) ---
+    def read_attachment_bytes(self, message_id: str, part_id: str) -> tuple[bytes, str, str]:
+        """``(bytes, filename, mime)`` of one attachment part. In memory only."""
+        raw = self._load(message_id)
+        for entry in raw.get("attachments") or []:
+            if str(entry.get("part_id") or "") == str(part_id):
+                data = self._attachment_path(entry).read_bytes()
+                return data, str(entry.get("filename") or ""), str(entry.get("mime") or "").lower()
+        raise ChannelError(f"part {part_id} not found in message {message_id}")
+
+    def read_body(self, message_id: str) -> dict:
+        """``{"html", "text", "inline": {cid: (mime, bytes)}}``. In memory only.
+
+        Inline images are the message's own attachments addressed as
+        ``cid:<part_id>`` or ``cid:<filename>``.
+        """
+        raw = self._load(message_id)
+        inline: dict[str, tuple[str, bytes]] = {}
+        for entry in raw.get("attachments") or []:
+            mime = str(entry.get("mime") or "").lower()
+            if not mime.startswith("image/"):
+                continue
+            try:
+                data = self._attachment_path(entry).read_bytes()
+            except (OSError, ChannelError):
+                continue
+            for key in (entry.get("part_id"), entry.get("filename"), entry.get("content_id")):
+                if key:
+                    inline[str(key).strip("<>")] = (mime, data)
+        html = raw.get("html")
+        text = raw.get("text")
+        return {
+            "html": html if isinstance(html, str) else None,
+            "text": text if isinstance(text, str) else None,
+            "inline": inline,
+        }

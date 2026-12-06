@@ -1,0 +1,19 @@
+{
+  "thread_id": "th-a-002",
+  "labels": [
+    "INBOX"
+  ],
+  "date": "2026-11-28T11:30:00+05:30",
+  "from": "Sparkle Cleaning <ops@sparkleclean.test>",
+  "to": "admin@acme.test",
+  "subject": "Bill for office cleaning — November 2026",
+  "snippet": "Attached is the bill for November office cleaning, INR 8,260.00.",
+  "attachments": [
+    {
+      "part_id": "2",
+      "filename": "cleaning-bill-nov.png",
+      "mime": "image/png",
+      "file": "cleaning-bill-nov.png"
+    }
+  ]
+}

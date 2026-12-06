@@ -1,0 +1,19 @@
+{
+  "thread_id": "th-t-008",
+  "labels": [
+    "INBOX"
+  ],
+  "date": "2026-10-29T16:20:00+05:30",
+  "from": "QuickShip Couriers <support@quickship.test>",
+  "to": "tools@acme.test",
+  "subject": "Your shipment booking R-3321",
+  "snippet": "Booking confirmed. Your receipt is attached for INR 590.00.",
+  "attachments": [
+    {
+      "part_id": "2",
+      "filename": "receipt-R-3321.png",
+      "mime": "image/png",
+      "file": "receipt-R-3321.png"
+    }
+  ]
+}

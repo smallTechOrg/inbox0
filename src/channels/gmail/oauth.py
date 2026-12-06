@@ -286,3 +286,226 @@ def refresh_access_token(credentials: Credentials) -> Credentials:
     except Exception as exc:
         raise ReauthRequired("the stored Gmail refresh token is no longer valid") from exc
     return credentials
+
+
+# ---------------------------------------------------------------------------
+# Per-mailbox connect (Phase 4 / cross-repo P13) — spec/capabilities/multi-mailbox.md
+# ---------------------------------------------------------------------------
+#
+# A plain authorization-code + PKCE (S256) client over ``requests``. Every
+# Google endpoint is a field and the HTTP session is injectable, so tests mount
+# ``tests/fakes/fake_google_oauth.py`` on the session instead of reaching Google.
+# Nothing here logs or returns a token in an error message.
+
+MAILBOX_AUTH_URI = "https://accounts.google.com/o/oauth2/v2/auth"
+OIDC_USERINFO_URI = "https://openidconnect.googleapis.com/v1/userinfo"
+
+GMAIL_MODIFY_SCOPE = "https://www.googleapis.com/auth/gmail.modify"
+GMAIL_READONLY_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
+
+#: Requested scopes per mailbox purpose. ``primary`` keeps the unchanged triage
+#: scope (gmail.modify); ``invoices`` is least-privilege read-only.
+MAILBOX_SCOPES: dict[str, list[str]] = {
+    "primary": ["openid", "email", GMAIL_MODIFY_SCOPE],
+    "invoices": ["openid", "email", GMAIL_READONLY_SCOPE],
+}
+
+
+def pkce_pair() -> tuple[str, str]:
+    """Return ``(code_verifier, code_challenge)`` for PKCE S256 (RFC 7636)."""
+    import base64
+    import hashlib
+    import secrets
+
+    verifier = secrets.token_urlsafe(64)  # 86 chars, within 43..128
+    digest = hashlib.sha256(verifier.encode("ascii")).digest()
+    challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+    return verifier, challenge
+
+
+@dataclass(frozen=True)
+class MailboxTokens:
+    """Result of a per-mailbox code exchange. Never persisted verbatim."""
+
+    refresh_token: str
+    access_token: str
+    scopes: list[str]
+    email: str
+
+
+def _id_token_email(id_token: str) -> str:
+    """The ``email`` claim of an ID token received directly from the token
+    endpoint over TLS (OIDC core §3.1.3.7 allows skipping signature checks for
+    a token obtained this way). Best effort: "" on anything malformed."""
+    import base64
+    import json
+
+    try:
+        payload = id_token.split(".")[1]
+        payload += "=" * (-len(payload) % 4)
+        claims = json.loads(base64.urlsafe_b64decode(payload.encode("ascii")))
+    except Exception:  # noqa: BLE001
+        return ""
+    email = claims.get("email") if isinstance(claims, dict) else None
+    return email.strip() if isinstance(email, str) else ""
+
+
+class MailboxOAuthClient:
+    """Google OAuth for connecting ONE mailbox (any purpose).
+
+    ``http`` is a ``requests.Session``-compatible object; the endpoint URIs are
+    overridable. Both exist so tests can inject the fake Google server.
+    """
+
+    def __init__(
+        self,
+        *,
+        client_id: str,
+        client_secret: str,
+        redirect_uri: str,
+        http=None,
+        auth_uri: str = MAILBOX_AUTH_URI,
+        token_uri: str = TOKEN_URI,
+        userinfo_uri: str = OIDC_USERINFO_URI,
+        revoke_uri: str = REVOKE_URI,
+        timeout: float = 15.0,
+    ) -> None:
+        if http is None:
+            import requests
+
+            http = requests.Session()
+        self.client_id = client_id
+        self.client_secret = client_secret
+        self.redirect_uri = redirect_uri
+        self.http = http
+        self.auth_uri = auth_uri
+        self.token_uri = token_uri
+        self.userinfo_uri = userinfo_uri
+        self.revoke_uri = revoke_uri
+        self.timeout = timeout
+
+    @classmethod
+    def from_settings(cls, http=None) -> "MailboxOAuthClient":
+        """Build from ``AGENT_GOOGLE_CLIENT_ID/SECRET`` + ``mailbox_redirect_uri``."""
+        from config.settings import get_settings
+
+        settings = get_settings()
+        client_id = (settings.google_client_id or "").strip()
+        client_secret = (settings.google_client_secret or "").strip()
+        if not client_id:
+            raise OAuthConfigError("AGENT_GOOGLE_CLIENT_ID is not set — add it to .env")
+        if not client_secret:
+            raise OAuthConfigError("AGENT_GOOGLE_CLIENT_SECRET is not set — add it to .env")
+        return cls(
+            client_id=client_id,
+            client_secret=client_secret,
+            redirect_uri=settings.mailbox_redirect_uri,
+            http=http,
+        )
+
+    # --- consent ---------------------------------------------------------
+    def authorization_url(
+        self, *, purpose: str, state: str, code_challenge: str, login_hint: str = ""
+    ) -> str:
+        from urllib.parse import urlencode
+
+        if purpose not in MAILBOX_SCOPES:
+            raise ValueError(f"unknown mailbox purpose {purpose!r}")
+        params = {
+            "client_id": self.client_id,
+            "redirect_uri": self.redirect_uri,
+            "response_type": "code",
+            "scope": " ".join(MAILBOX_SCOPES[purpose]),
+            "state": state,
+            "code_challenge": code_challenge,
+            "code_challenge_method": "S256",
+            "access_type": "offline",
+            "prompt": "consent select_account",
+        }
+        if login_hint:
+            params["login_hint"] = login_hint
+        return f"{self.auth_uri}?{urlencode(params)}"
+
+    # --- callback --------------------------------------------------------
+    def exchange_code(
+        self, *, code: str, code_verifier: str, requested_scopes: Sequence[str]
+    ) -> MailboxTokens:
+        """Trade the code for tokens and read the consenting address.
+
+        Raises :class:`OAuthExchangeError` when Google rejects the code or
+        returns no refresh token. ``email`` may be "" — the caller maps that to
+        ``mailbox_email_missing``.
+        """
+        try:
+            response = self.http.post(
+                self.token_uri,
+                data={
+                    "grant_type": "authorization_code",
+                    "code": code,
+                    "code_verifier": code_verifier,
+                    "redirect_uri": self.redirect_uri,
+                    "client_id": self.client_id,
+                    "client_secret": self.client_secret,
+                },
+                headers={"Accept": "application/json"},
+                timeout=self.timeout,
+            )
+        except Exception as exc:  # noqa: BLE001 — network failure
+            _log.warning("mailbox_oauth_exchange_failed", cause=type(exc).__name__)
+            raise OAuthExchangeError("could not reach Google to finish the connection") from exc
+        if response.status_code != 200:
+            _log.warning("mailbox_oauth_exchange_failed", status=response.status_code)
+            raise OAuthExchangeError("Google rejected the authorization code")
+        try:
+            payload = response.json()
+        except Exception as exc:  # noqa: BLE001
+            raise OAuthExchangeError("Google returned an unreadable token response") from exc
+        if not isinstance(payload, dict):
+            raise OAuthExchangeError("Google returned an unreadable token response")
+        refresh_token = str(payload.get("refresh_token") or "")
+        access_token = str(payload.get("access_token") or "")
+        if not refresh_token or not access_token:
+            raise OAuthExchangeError("Google did not return an offline refresh token")
+        granted = str(payload.get("scope") or "").split() or list(requested_scopes)
+
+        email = self.fetch_email(access_token) or _id_token_email(
+            str(payload.get("id_token") or "")
+        )
+        return MailboxTokens(
+            refresh_token=refresh_token,
+            access_token=access_token,
+            scopes=granted,
+            email=email,
+        )
+
+    def fetch_email(self, access_token: str) -> str:
+        """The address from the OIDC userinfo endpoint, or "" (best effort)."""
+        try:
+            response = self.http.get(
+                self.userinfo_uri,
+                headers={"Authorization": f"Bearer {access_token}"},
+                timeout=self.timeout,
+            )
+            if response.status_code != 200:
+                return ""
+            info = response.json()
+        except Exception:  # noqa: BLE001
+            return ""
+        email = info.get("email") if isinstance(info, dict) else None
+        return email.strip() if isinstance(email, str) else ""
+
+    def revoke(self, token: str) -> bool:
+        """Best-effort revoke at Google. True on success; never raises."""
+        if not token:
+            return False
+        try:
+            response = self.http.post(
+                self.revoke_uri,
+                data={"token": token},
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+                timeout=self.timeout,
+            )
+            return response.status_code == 200
+        except Exception as exc:  # noqa: BLE001 — best effort by contract
+            _log.warning("mailbox_token_revoke_failed", cause=type(exc).__name__)
+            return False

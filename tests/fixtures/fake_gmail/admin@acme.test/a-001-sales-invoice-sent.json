@@ -1,0 +1,20 @@
+{
+  "thread_id": "th-a-001",
+  "labels": [
+    "SENT"
+  ],
+  "date": "2026-11-20T15:00:00+05:30",
+  "from": "Acme Admin <admin@acme.test>",
+  "to": "Globex Purchases <purchases@globex.test>",
+  "subject": "Tax Invoice ACME/2026-27/118 — November supplies",
+  "snippet": "Please find our tax invoice ACME/2026-27/118 for November supplies, INR 1,18,000.00.",
+  "text": "Please find our tax invoice attached.",
+  "attachments": [
+    {
+      "part_id": "2",
+      "filename": "ACME-INV-118.pdf",
+      "mime": "application/pdf",
+      "file": "ACME-INV-118.pdf"
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "thread_id": "th-t-007",
+  "labels": [
+    "INBOX"
+  ],
+  "date": "2026-11-14T13:00:00+05:30",
+  "from": "Ravi <ravi@acme.test>",
+  "to": "tools@acme.test",
+  "subject": "Lunch on Friday?",
+  "snippet": "Shall we try the new place near the office on Friday?",
+  "text": "Shall we try the new place near the office on Friday?",
+  "attachments": []
+}

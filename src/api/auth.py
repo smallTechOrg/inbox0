@@ -143,6 +143,21 @@ def _read_state_cookie(request: Request) -> dict | None:
     return payload if isinstance(payload, dict) else None
 
 
+def _google_login_disabled() -> JSONResponse | None:
+    """Phase 4 rollout switch (zer0-signin.md): with Zer0 on, Google sign-in is
+    only the break-glass path (``AGENT_LEGACY_LOGIN=true``); otherwise 404."""
+    from config.settings import get_settings
+
+    settings = get_settings()
+    if settings.zer0_enabled and not settings.legacy_login:
+        return _error(
+            "not_found",
+            "Sign-in on this inbox0 goes through Zer0. Use Sign in with Google on the start page.",
+            404,
+        )
+    return None
+
+
 def _state_is_valid(request: Request, state: str | None) -> bool:
     payload = _read_state_cookie(request)
     if not payload or not state:
@@ -156,6 +171,9 @@ def _state_is_valid(request: Request, state: str | None) -> bool:
 @router.get("/auth/google/login")
 def google_login(request: Request):
     """Redirect to the Google consent screen — sign-in and Gmail in one grant."""
+    disabled = _google_login_disabled()
+    if disabled is not None:
+        return disabled
     try:
         config = google_oauth_config()
     except OAuthConfigError as exc:
@@ -189,6 +207,9 @@ def google_callback(
     store: SqlConnectionStore = Depends(get_connection_store),
     exchanger=Depends(get_code_exchanger),
 ):
+    disabled = _google_login_disabled()
+    if disabled is not None:
+        return disabled
     if error:
         # The user declined consent (or Google refused). Nothing is persisted;
         # the dashboard shows the reason plus a retry button.

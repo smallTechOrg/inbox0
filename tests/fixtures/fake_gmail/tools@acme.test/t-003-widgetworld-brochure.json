@@ -1,0 +1,21 @@
+{
+  "thread_id": "th-t-003",
+  "labels": [
+    "INBOX",
+    "CATEGORY_PROMOTIONS"
+  ],
+  "date": "2026-11-07T09:00:00+05:30",
+  "from": "WidgetWorld News <news@widgetworld.test>",
+  "to": "tools@acme.test",
+  "subject": "New in November: the WidgetWorld product brochure",
+  "snippet": "Discover our new range of industrial widgets — download the attached product brochure. Unsubscribe anytime.",
+  "html": "<p>Our November product brochure is attached. Enjoy 10% off.</p>",
+  "attachments": [
+    {
+      "part_id": "2",
+      "filename": "WidgetWorld-Product-Brochure-2026.pdf",
+      "mime": "application/pdf",
+      "file": "WidgetWorld-Product-Brochure-2026.pdf"
+    }
+  ]
+}
