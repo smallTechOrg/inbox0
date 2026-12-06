@@ -254,7 +254,13 @@ def credentials_from_refresh_token(
         token_uri=TOKEN_URI,
         client_id=config.client_id,
         client_secret=config.client_secret,
-        scopes=list(config.scopes),
+        # Read-only mode: the stored grant is gmail.readonly; asking a refresh for
+        # gmail.modify would be refused by Google (invalid_scope -> "reconnect").
+        scopes=(
+            ["openid", "https://www.googleapis.com/auth/userinfo.email", GMAIL_READONLY_SCOPE]
+            if gmail_read_only()
+            else list(config.scopes)
+        ),
     )
 
 

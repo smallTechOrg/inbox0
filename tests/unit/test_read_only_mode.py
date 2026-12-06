@@ -65,3 +65,17 @@ def test_mutator_never_calls_gmail(read_only):
 
     result = GmailMutator(Exploding()).apply("add_label", "thread-1", label_id="Label_1")
     assert result["simulated"] is True
+
+
+def test_primary_refresh_asks_only_readonly(read_only):
+    """A read-only primary must not refresh with gmail.modify (Google: invalid_scope -> reconnect loop)."""
+    from channels.gmail.oauth import (
+        GMAIL_MODIFY_SCOPE,
+        GMAIL_READONLY_SCOPE,
+        GoogleOAuthConfig,
+        credentials_from_refresh_token,
+    )
+
+    creds = credentials_from_refresh_token(GoogleOAuthConfig(client_id="c", client_secret="s", redirect_uri="http://localhost/cb"), "rt")
+    assert GMAIL_READONLY_SCOPE in creds.scopes
+    assert GMAIL_MODIFY_SCOPE not in creds.scopes
