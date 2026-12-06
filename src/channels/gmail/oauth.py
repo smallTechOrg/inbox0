@@ -324,8 +324,31 @@ def grant_serves(purpose: str, granted: Sequence[str]) -> bool:
     An empty ``granted`` (Google's token response carried no ``scope``) is
     unverified and never serves.
     """
-    needed = REQUIRED_GRANTED_SCOPES.get(purpose)
+    needed = required_granted_scopes(purpose)
     return bool(needed) and bool(needed.intersection(granted or ()))
+
+
+def gmail_read_only() -> bool:
+    """True when inbox0 runs in read-only mode (setting ``AGENT_GMAIL_READ_ONLY``)."""
+    from config.settings import get_settings
+
+    return bool(get_settings().gmail_read_only)
+
+
+def mailbox_scopes(purpose: str) -> list[str]:
+    """Scopes to request for ``purpose``; read-only mode asks every mailbox for gmail.readonly only."""
+    if gmail_read_only():
+        return ["openid", "email", GMAIL_READONLY_SCOPE]
+    return MAILBOX_SCOPES[purpose]
+
+
+def required_granted_scopes(purpose: str) -> frozenset[str] | None:
+    """Gmail scopes that must be in the grant; read-only mode accepts gmail.readonly for any purpose."""
+    if purpose not in REQUIRED_GRANTED_SCOPES:
+        return None
+    if gmail_read_only():
+        return frozenset({GMAIL_READONLY_SCOPE, GMAIL_MODIFY_SCOPE})
+    return REQUIRED_GRANTED_SCOPES[purpose]
 
 
 def pkce_pair() -> tuple[str, str]:
@@ -432,7 +455,7 @@ class MailboxOAuthClient:
             "client_id": self.client_id,
             "redirect_uri": self.redirect_uri,
             "response_type": "code",
-            "scope": " ".join(MAILBOX_SCOPES[purpose]),
+            "scope": " ".join(mailbox_scopes(purpose)),
             "state": state,
             "code_challenge": code_challenge,
             "code_challenge_method": "S256",

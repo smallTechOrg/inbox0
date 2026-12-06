@@ -28,6 +28,8 @@ import os
 
 # Layer 1: exported before any src import (pytest imports conftest first).
 os.environ["AGENT_TEST_ISOLATION"] = "1"
+# Read-only mode is a deployment choice (.env); the suite tests both modes explicitly.
+os.environ["AGENT_GMAIL_READ_ONLY"] = "false"
 
 import pytest  # noqa: E402
 

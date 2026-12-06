@@ -110,6 +110,8 @@ export interface InvoiceFetchLogRow {
 
 export interface Health {
   zer0_issuer_configured: boolean
+  /** Read-only mode: every mailbox gmail.readonly, no Gmail writes. */
+  gmail_read_only: boolean
 }
 
 export interface TopSender {

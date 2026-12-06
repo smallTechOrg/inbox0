@@ -22,6 +22,18 @@ export function Header({
 }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
+  const [readOnly, setReadOnly] = useState(false)
+
+  useEffect(() => {
+    let alive = true
+    api
+      .health()
+      .then((h) => alive && setReadOnly(h.gmail_read_only))
+      .catch(() => undefined) // health unreachable → no banner
+    return () => {
+      alive = false
+    }
+  }, [])
   const menuRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -103,6 +115,19 @@ export function Header({
           </div>
         </div>
       </div>
+
+      {readOnly && (
+        <div
+          role="status"
+          data-testid="read-only-banner"
+          className="rounded-zi-r-md border border-zi-border px-4 py-3"
+        >
+          <p className="zi-body">
+            <strong>Read-only mode.</strong> inbox0 only reads your mailboxes (Gmail read-only access) and
+            never changes, labels or archives mail. Cleaning runs are previews.
+          </p>
+        </div>
+      )}
 
       {needsReconnect && (
         <div

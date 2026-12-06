@@ -89,6 +89,9 @@ class Settings(BaseSettings):
     zer0_tenants: str = Field(default="")
     #: Break-glass Google sign-in while Zer0 is on.
     legacy_login: bool = Field(default=False)
+    #: Read-only mode (AGENT_GMAIL_READ_ONLY): every mailbox is connected with gmail.readonly only and
+    #: no Gmail write is ever made — cleaning runs become previews (audited, simulated).
+    gmail_read_only: bool = Field(default=False)
     mcp_token_zer0: str = Field(default="")
     mcp_token_account0: str = Field(default="")
     #: Empty = `<public_url>/api/mailboxes/oauth/callback` (see `mailbox_redirect_uri`).

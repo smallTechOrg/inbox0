@@ -149,6 +149,7 @@ one release. `llm_calls.provider` = `router0` with the routed provider from `X-R
 | `AGENT_LEGACY_LOGIN` | `false` | break-glass Google sign-in when Zer0 is on |
 | `AGENT_MCP_TOKEN_ZER0`, `AGENT_MCP_TOKEN_ACCOUNT0` | empty = that caller cannot call | [mcp-server](capabilities/mcp-server.md) |
 | `AGENT_GOOGLE_MAILBOX_REDIRECT_URI` | `<AGENT_PUBLIC_URL>/api/mailboxes/oauth/callback` | per-mailbox consent |
+| `AGENT_GMAIL_READ_ONLY` | `false` (smalltech: `true`) | read-only mode: every mailbox (primary too) is connected with `gmail.readonly` only, a primary may be narrowed to it, every mutation is simulated (audited, never sent to Gmail) and the dashboard shows a "Read-only mode" banner. Decided by the user 2026-12-06: inbox0 must not change any mailbox for now. |
 | `AGENT_GMAIL_FAKE_DIR` | unset | tests/gates only |
 | `AGENT_LLM_BASE_URL`, `AGENT_LLM_API_KEY`, `AGENT_LLM_MODEL` | router0, —, `claude-haiku-5-5` | LLM |
 | `AGENT_DATABASE_URL` | `sqlite:///./data/agent.db` until Phase 5, then required (Postgres) | DB |

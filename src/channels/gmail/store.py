@@ -330,8 +330,10 @@ def upsert_mailbox(
         purpose = PURPOSE_INVOICES
     if account is not None and account.purpose == PURPOSE_PRIMARY:
         purpose = PURPOSE_PRIMARY  # never downgrade
-        if _GMAIL_MODIFY not in (scopes or "").split():
-            return account  # keep the gmail.modify token; never narrow the primary
+        from channels.gmail.oauth import gmail_read_only
+
+        if _GMAIL_MODIFY not in (scopes or "").split() and not gmail_read_only():
+            return account  # keep the gmail.modify token; never narrow the primary (read-only mode: narrow it)
 
     if account is None:
         account = GmailAccount(

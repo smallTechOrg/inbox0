@@ -78,11 +78,12 @@ class ForbiddenMutation(ChannelError):
 
 
 def gmail_writes_disabled() -> bool:
-    """True when the test-isolation guard has switched Gmail writes off."""
-    return (
-        os.environ.get(WRITE_DISABLED_ENV, "") == "1"
-        or os.environ.get(TEST_ISOLATION_ENV, "") == "1"
-    )
+    """True when the test-isolation guard, or read-only mode, has switched Gmail writes off."""
+    if os.environ.get(WRITE_DISABLED_ENV, "") == "1" or os.environ.get(TEST_ISOLATION_ENV, "") == "1":
+        return True
+    from channels.gmail.oauth import gmail_read_only
+
+    return gmail_read_only()
 
 
 class GmailMutator:
@@ -238,6 +239,10 @@ def live_write_allowed(db, *, user_id: str, action: str, label_name: str | None)
     """True only for a label op on a category the user promoted ("Apply labels in
     Gmail" → ``auto_apply``). Everything else is dry-run (audited, simulated)."""
     if action not in LIVE_CAPABLE_MUTATIONS:
+        return False
+    from channels.gmail.oauth import gmail_read_only
+
+    if gmail_read_only():  # read-only mode: every effect stays a preview
         return False
     cat = category_for_label(db, user_id=user_id, label_name=label_name)
     return bool(cat is not None and cat.auto_apply)

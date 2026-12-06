@@ -52,6 +52,8 @@ from channels.gmail.oauth import (
     GMAIL_MODIFY_SCOPE,
     MAILBOX_SCOPES,
     MailboxOAuthClient,
+    mailbox_scopes,
+    gmail_read_only,
     OAuthConfigError,
     OAuthExchangeError,
     grant_serves,
@@ -259,7 +261,7 @@ def mailbox_oauth_callback(
         tokens = client.exchange_code(
             code=code,
             code_verifier=str(payload.get("verifier") or ""),
-            requested_scopes=MAILBOX_SCOPES[purpose],
+            requested_scopes=mailbox_scopes(purpose),
         )
     except (OAuthConfigError, OAuthExchangeError):
         return _error_redirect(OAUTH_FAILED)
@@ -280,6 +282,7 @@ def mailbox_oauth_callback(
         existing is not None
         and existing.purpose == mailbox_store.PURPOSE_PRIMARY
         and GMAIL_MODIFY_SCOPE not in tokens.scopes
+        and not gmail_read_only()  # read-only mode: the narrower grant is the point
     ):
         # The person picked their primary address in an invoices flow: keep the
         # gmail.modify token (triage needs it) and hand the narrower grant back.

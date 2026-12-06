@@ -162,6 +162,7 @@ def create_app() -> FastAPI:
                 "version": VERSION,
                 "google_oauth_configured": s.has_google_oauth,
                 "zer0_issuer_configured": s.zer0_enabled,
+                "gmail_read_only": s.gmail_read_only,
                 "mcp_callers": s.mcp_callers,
                 "llm": {
                     "provider": "router0",

@@ -266,7 +266,10 @@ export const api = {
   me: async () => normalizeMe(await request<unknown>('/api/me')),
   health: async (): Promise<Health> => {
     const r = asRecord(await request<unknown>('/api/health'))
-    return { zer0_issuer_configured: r.zer0_issuer_configured === true }
+    return {
+      zer0_issuer_configured: r.zer0_issuer_configured === true,
+      gmail_read_only: r.gmail_read_only === true,
+    }
   },
   logout: () => request<unknown>('/api/auth/logout', { method: 'POST' }),
   disconnectGmail: () => request<unknown>('/api/gmail/disconnect', { method: 'POST' }),
