@@ -1,0 +1,21 @@
+# gcloud run deploy --source . uploads this context to Cloud Build; same rules as .dockerignore.
+.env
+.env.*
+!.env.example
+*.db
+*.db-shm
+*.db-wal
+data/
+.git/
+.venv/
+**/__pycache__/
+*.pyc
+.pytest_cache/
+frontend/node_modules/
+frontend/.next/
+frontend/test-results/
+frontend/playwright-report/
+test-results/
+tests/
+spec/
+*.log

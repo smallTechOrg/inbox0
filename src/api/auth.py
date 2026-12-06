@@ -123,7 +123,9 @@ def _error(code: str, message: str, status_code: int) -> JSONResponse:
 
 
 def _secure_cookie(request: Request) -> bool:
-    return request.url.scheme == "https"
+    from api.session import cookie_secure
+
+    return cookie_secure(request)
 
 
 def _serializer() -> URLSafeTimedSerializer:

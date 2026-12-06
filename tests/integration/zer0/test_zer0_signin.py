@@ -301,6 +301,7 @@ def test_me_without_primary_mailbox_reports_none(api_client, db_session):
     from db.models import GmailAccount, User
 
     db_session.add(User(id="test-user-carol", email="carol@example.com"))
+    db_session.flush()  # parent first: Postgres enforces the user_id FK
     db_session.add(GmailAccount(id="test-gma-carol", user_id="test-user-carol", google_email="c-bills@example.com",
                                 refresh_token_encrypted="x", purpose="invoices", status="connected"))
     db_session.commit()

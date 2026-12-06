@@ -10,7 +10,7 @@ import pytest
 from tests.integration._helpers import envelope_ok
 
 
-def test_health_reports_p13_config_presence_only(api_client):
+def test_health_reports_p13_config_presence_only(api_client, _isolated_db):
     data = envelope_ok(api_client.get("/api/health"))
     assert data["llm"]["provider"] == "router0"
     assert isinstance(data["llm"]["model"], str) and data["llm"]["model"]
@@ -18,7 +18,9 @@ def test_health_reports_p13_config_presence_only(api_client):
     assert isinstance(data["zer0_issuer_configured"], bool)
     assert isinstance(data["mcp_callers"], list)
     assert set(data["mcp_callers"]) <= {"zer0", "account0"}
-    assert data["db"] == "sqlite"
+    # The dialect of the bound database: "postgresql" in the P15 gate / CI, "sqlite" otherwise.
+    assert data["db"] == _isolated_db.dialect.name
+    assert data["db"] in ("postgresql", "sqlite")
     assert "nvidia_key_present" not in data
 
 
@@ -63,6 +65,7 @@ def find_run(db_session):
     from db import models
 
     db_session.add(models.User(id="test-user-ret", email="ret@example.com"))
+    db_session.flush()  # parent first: Postgres enforces the user_id FK
     now = datetime(2026, 12, 1)
     run = models.InvoiceFindRun(user_id="test-user-ret", month="2026-11", window_from=now,
                                 window_to=now, caller="dashboard")

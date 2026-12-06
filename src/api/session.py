@@ -102,6 +102,27 @@ def _is_https(request: Request | None) -> bool:
     return request.scope.get("scheme") == "https"
 
 
+def cookie_secure(request: Request | None) -> bool:
+    """``Secure`` flag for EVERY cookie inbox0 sets (session, Google state, Zer0 pending,
+    mailbox state).
+
+    True when the deployment's public URL is https (``AGENT_PUBLIC_URL`` — hosted on
+    Cloud Run the browser only ever sees https, while the backend itself is reached
+    over plain http on 127.0.0.1 behind the Next.js server), when the request arrived
+    over TLS, or when a proxy says it did (``X-Forwarded-Proto: https``).
+    """
+    from config.settings import get_settings
+
+    if get_settings().public_url.strip().lower().startswith("https://"):
+        return True
+    if _is_https(request):
+        return True
+    if request is None:
+        return False
+    forwarded = request.headers.get("x-forwarded-proto", "")
+    return forwarded.split(",")[0].strip().lower() == "https"
+
+
 def set_session_cookie(
     response: Response,
     user_id: str,
@@ -115,9 +136,8 @@ def set_session_cookie(
         max_age=COOKIE_MAX_AGE,
         httponly=True,
         samesite="lax",
-        # `secure` follows the scheme so the cookie is never sent in clear
-        # over an https deployment.
-        secure=_is_https(request),
+        # Never sent in clear over an https deployment (see `cookie_secure`).
+        secure=cookie_secure(request),
         path="/",
     )
 

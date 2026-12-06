@@ -46,7 +46,7 @@ from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from sqlalchemy.orm import Session
 
 from api._common import NOT_FOUND, VALIDATION_ERROR, error_body, iso, ok
-from api.session import optional_user_id, require_user_id
+from api.session import cookie_secure, optional_user_id, require_user_id
 from channels.gmail import store as mailbox_store
 from channels.gmail.oauth import (
     GMAIL_MODIFY_SCOPE,
@@ -207,7 +207,7 @@ def connect_mailbox(
         max_age=STATE_MAX_AGE,
         httponly=True,
         samesite="lax",
-        secure=request.url.scheme == "https",
+        secure=cookie_secure(request),
         path=STATE_COOKIE_PATH,
     )
     return response

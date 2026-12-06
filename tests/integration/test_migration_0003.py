@@ -1,6 +1,7 @@
 """Migration 0003_mailboxes_invoice_finder (spec/data.md "Phase 4 additions").
 
-Real Alembic against throwaway SQLite files: a fresh DB upgrades to head, and a
+Real Alembic against a throwaway database (a fresh ``inbox0_test_<hex>`` Postgres database
+in the P15 gate / CI, else a tmp_path SQLite file): a fresh DB upgrades to head, and a
 DB at 0002 holding a user + mailbox keeps that mailbox as ``primary``.
 """
 
@@ -17,8 +18,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 @pytest.fixture
-def alembic_db(tmp_path, monkeypatch):
-    url = f"sqlite:///{tmp_path / 'mig.db'}"
+def alembic_db(fresh_db_url, monkeypatch):
+    url = fresh_db_url
     monkeypatch.setenv("AGENT_DATABASE_URL", url)
     import config.settings as settings_module
 
@@ -79,7 +80,7 @@ def test_db_at_0002_with_data_keeps_the_mailbox_as_primary(alembic_db):
         conn.execute(sa.text(
             "INSERT INTO llm_calls (id, user_id, run_id, provider, model, tokens_in, tokens_out, "
             "latency_ms, est_cost_usd, was_fallback, created_at) VALUES ('test-l1', 'test-u1', "
-            "'test-r1', 'nvidia', 'm', 1, 1, 1, 0, 0, '2026-01-01 00:00:00')"))
+            "'test-r1', 'nvidia', 'm', 1, 1, 1, 0, FALSE, '2026-01-01 00:00:00')"))
 
     command.upgrade(cfg, "head")
 
@@ -121,7 +122,7 @@ def test_db_at_0002_with_data_keeps_the_mailbox_as_primary(alembic_db):
         conn.execute(sa.text(
             "INSERT INTO llm_calls (id, user_id, run_id, provider, model, tokens_in, tokens_out, "
             "latency_ms, est_cost_usd, was_fallback, created_at, purpose) VALUES ('test-l2', "
-            "'test-u1', NULL, 'router0', 'm', 1, 1, 1, 0, 0, '2026-01-02 00:00:00', "
+            "'test-u1', NULL, 'router0', 'm', 1, 1, 1, 0, FALSE, '2026-01-02 00:00:00', "
             "'invoice_finder')"))
 
 

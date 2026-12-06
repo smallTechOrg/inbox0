@@ -50,6 +50,43 @@ class TestDatabaseGuard:
     def test_the_autouse_fixture_bound_a_throwaway_db(self, _isolated_db):
         assert_isolated_db(_isolated_db)
 
+    # --- Postgres mode (Phase 5 / P15) ---------------------------------------
+
+    def test_real_inbox0_postgres_db_is_refused(self):
+        with pytest.raises(RealDatabaseError, match="inbox0"):
+            assert_isolated_db(create_engine("postgresql+psycopg://u@127.0.0.1:5432/inbox0"))
+
+    def test_unregistered_test_shaped_postgres_db_is_refused(self):
+        """A name that merely LOOKS like a test db was not created by this session."""
+        with pytest.raises(RealDatabaseError):
+            assert_isolated_db(
+                create_engine("postgresql+psycopg://u@127.0.0.1/inbox0_test_deadbeef00")
+            )
+
+    def test_registered_test_postgres_db_is_allowed_and_unregister_revokes(self):
+        from tests.isolation import (
+            new_test_database_name,
+            register_test_database,
+            unregister_test_database,
+        )
+
+        name = new_test_database_name()
+        engine = create_engine(f"postgresql+psycopg://u@127.0.0.1/{name}")
+        register_test_database(name)
+        try:
+            assert_isolated_db(engine)  # must not raise
+        finally:
+            unregister_test_database(name)
+        with pytest.raises(RealDatabaseError):
+            assert_isolated_db(engine)
+
+    def test_register_refuses_a_non_test_name(self):
+        from tests.isolation import register_test_database
+
+        for name in ("inbox0", "account0", "inbox0_test_", "inbox0_test_XYZ"):
+            with pytest.raises(RealDatabaseError):
+                register_test_database(name)
+
 
 class TestAccountGuard:
     def test_reserved_test_id_passes(self):

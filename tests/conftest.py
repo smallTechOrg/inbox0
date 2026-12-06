@@ -12,8 +12,10 @@ layers, none of which has an opt-out:
    any non-GET request to the Gmail API raises ``RealGmailError`` before it is
    sent. This holds even if the choke point ignores the flag.
 3. DB binding: every test runs against a throwaway SQLite file under
-   ``tmp_path``; ``assert_isolated_db`` refuses ``agent.db`` / ``data/`` /
-   anything outside the pytest temp root.
+   ``tmp_path`` — or, with ``AGENT_TEST_DATABASE_URL`` set (the P15 gate / CI),
+   a throwaway ``inbox0_test_<hex>`` Postgres database this session created
+   (tests/pg.py); ``assert_isolated_db`` refuses ``agent.db`` / ``data/`` /
+   anything outside the pytest temp root / any other Postgres database.
 4. Row guard: a ``before_flush`` listener on the ``Session`` CLASS refuses any
    guarded-table row naming the real account or real mailbox, whatever engine
    the code under test built for itself.
@@ -112,28 +114,71 @@ def _hermetic_zer0_env(request, monkeypatch):
 # --------------------------------------------------------------------------
 
 
-@pytest.fixture(autouse=True)
-def _isolated_db(tmp_path, monkeypatch):
-    """Bind the whole app to a throwaway SQLite file under tmp_path.
+@pytest.fixture(scope="session")
+def _pg_session_url():
+    """Postgres mode (``AGENT_TEST_DATABASE_URL`` set): ONE fresh ``inbox0_test_<hex>``
+    database per test session, built by the real ``alembic upgrade head`` and dropped at
+    the end. ``None`` = SQLite mode (a throwaway file per test)."""
+    from tests.pg import create_test_database, drop_test_database, migrate_to_head, server_url_from_env
 
+    server = server_url_from_env()
+    if server is None:
+        yield None
+        return
+    url = create_test_database(server)
+    try:
+        migrate_to_head(url)
+        yield url
+    finally:
+        drop_test_database(server, url)
+
+
+@pytest.fixture
+def fresh_db_url(tmp_path, _pg_session_url):
+    """An EMPTY database URL for tests that build their own schema (Alembic migration tests):
+    a new ``inbox0_test_<hex>`` Postgres database in Postgres mode, else a tmp_path SQLite file."""
+    from tests.pg import create_test_database, drop_test_database, server_url_from_env
+
+    if _pg_session_url is None:
+        yield f"sqlite:///{tmp_path / 'fresh.db'}"
+        return
+    server = server_url_from_env()
+    url = create_test_database(server)
+    try:
+        yield url
+    finally:
+        drop_test_database(server, url)
+
+
+@pytest.fixture(autouse=True)
+def _isolated_db(tmp_path, monkeypatch, _pg_session_url):
+    """Bind the whole app to a throwaway database.
+
+    SQLite mode: a file under tmp_path, schema via ``create_all``. Postgres mode: the
+    session's migrated ``inbox0_test_<hex>`` database, every table TRUNCATEd after the test.
     Belt and braces: the env var steers settings-driven binding, and the
     ``db.session`` module's engine/factory globals are re-pointed directly.
     """
-    db_file = tmp_path / "test.db"
-    url = f"sqlite:///{db_file}"
-    monkeypatch.setenv("AGENT_DATABASE_URL", url)
-    monkeypatch.setenv("DATABASE_URL", url)
-
     from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
 
     from db.models import Base
     import db.session as session_module
 
-    engine = create_engine(url)
+    if _pg_session_url is None:
+        db_file = tmp_path / "test.db"
+        url = f"sqlite:///{db_file}"
+    else:
+        url = _pg_session_url
+    monkeypatch.setenv("AGENT_DATABASE_URL", url)
+    monkeypatch.setenv("DATABASE_URL", url)
+
+    # Postgres: the app's own engine options (session TimeZone=UTC); SQLite: a plain engine.
+    engine = session_module.make_engine(url) if _pg_session_url else create_engine(url)
     # Structural proof the binding is throwaway BEFORE a single row is written.
     assert_isolated_db(engine)
-    Base.metadata.create_all(engine)
+    if _pg_session_url is None:
+        Base.metadata.create_all(engine)
     factory = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 
     bound = False
@@ -156,6 +201,11 @@ def _isolated_db(tmp_path, monkeypatch):
             "the suite can re-point them at a throwaway tmp_path database."
         )
     yield engine
+    if _pg_session_url is not None:
+        from tests.pg import truncate_all
+
+        engine.dispose()
+        truncate_all(engine)
     engine.dispose()
 
 
@@ -274,6 +324,9 @@ def seed_user(session, user_id: str = "test-user-alice", email: str = "alice@exa
 
     user = models.User(id=user_id, email=email, name=f"Test {user_id}")
     session.add(user)
+    # No relationship() links these models, so the unit of work does not order the
+    # INSERTs by FK; Postgres enforces FKs (SQLite does not) — parent row first.
+    session.flush()
     account = models.GmailAccount(
         id=f"test-gma-{user_id}",
         user_id=user_id,

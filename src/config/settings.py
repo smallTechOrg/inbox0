@@ -5,12 +5,51 @@ which keep their conventional names). Secrets live only in `.env`; nothing here
 carries a real default for a credential.
 """
 
+import getpass
+from urllib.parse import quote
+
 from pydantic import AliasChoices, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 DEFAULT_LLM_BASE_URL = "https://api.router0.smalltech.in/v1"
 DEFAULT_LLM_MODEL = "claude-haiku-5-5"
+
+
+def default_local_database_url() -> str:
+    """Local dev default: the developer's local Postgres, database ``inbox0``.
+
+    ``postgresql+psycopg://$USER@127.0.0.1:5432/inbox0`` (``createdb inbox0`` once).
+    """
+    try:
+        user = getpass.getuser()
+    except Exception:  # pragma: no cover - no login name in a bare container
+        user = "postgres"
+    return f"postgresql+psycopg://{quote(user, safe='')}@127.0.0.1:5432/inbox0"
+
+
+def normalize_database_url(url: str) -> str:
+    """Pin the psycopg (v3) driver: ``postgres://`` / ``postgresql://`` → ``postgresql+psycopg://``.
+
+    A bare ``postgresql://`` would make SQLAlchemy look for psycopg2, which is not installed.
+    """
+    for bare in ("postgres://", "postgresql://"):
+        if url.startswith(bare):
+            return "postgresql+psycopg://" + url[len(bare):]
+    return url
+
+
+def compose_database_url(
+    *, host: str, port: int, name: str, user: str, password: str, sslmode: str
+) -> str:
+    """``postgresql+psycopg://user:pw@host:port/name?sslmode=…`` with the password URL-quoted."""
+    auth = quote(user, safe="")
+    if password:
+        auth += ":" + quote(password, safe="")
+    url = f"postgresql+psycopg://{auth}@{host}:{port}/{quote(name, safe='')}"
+    if sslmode:
+        url += f"?sslmode={quote(sslmode, safe='')}"
+    return url
 
 
 class Settings(BaseSettings):
@@ -22,7 +61,17 @@ class Settings(BaseSettings):
     )
 
     # --- Database -------------------------------------------------------
-    database_url: str = Field(default="sqlite:///./data/agent.db")
+    # Explicit URL wins (Postgres, or a `sqlite:///…` file if someone sets one).
+    # Unset: composed from AGENT_DB_* when AGENT_DB_HOST is set (hosted: Cloud SQL,
+    # password from Secret Manager), else the local Postgres default
+    # (see `_resolve_database_url`).
+    database_url: str = Field(default="")
+    db_host: str = Field(default="")
+    db_port: int = Field(default=5432)
+    db_name: str = Field(default="inbox0")
+    db_user: str = Field(default="inbox0_app")
+    db_password: str = Field(default="")
+    db_sslmode: str = Field(default="require")
 
     # --- LLM: router0 only (spec/architecture.md § LLM (Phase 4 / P13 change)) ---
     # router0 is smallTech's OpenAI-compatible gateway; it does the provider
@@ -98,6 +147,25 @@ class Settings(BaseSettings):
     google_mailbox_redirect_uri: str = Field(default="")
     #: Tests/gates only: FakeGmailAdapter reads `<dir>/<mailbox>/*.json`.
     gmail_fake_dir: str = Field(default="")
+
+    @model_validator(mode="after")
+    def _resolve_database_url(self) -> "Settings":
+        """AGENT_DATABASE_URL > composed AGENT_DB_* (when AGENT_DB_HOST set) > local Postgres."""
+        explicit = self.database_url.strip()
+        if explicit:
+            self.database_url = normalize_database_url(explicit)
+        elif self.db_host.strip():
+            self.database_url = compose_database_url(
+                host=self.db_host.strip(),
+                port=self.db_port,
+                name=self.db_name.strip(),
+                user=self.db_user.strip(),
+                password=self.db_password,
+                sslmode=self.db_sslmode.strip(),
+            )
+        else:
+            self.database_url = default_local_database_url()
+        return self
 
     @model_validator(mode="after")
     def _resolve_llm(self) -> "Settings":

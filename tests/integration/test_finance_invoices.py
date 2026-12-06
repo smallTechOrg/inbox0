@@ -228,13 +228,13 @@ class TestMigrationAndSeed:
         assert inv.rule == "label_only"
         assert inv.auto_apply is False
 
-    def test_migration_0002_adds_invoices_for_existing_users(self, tmp_path, monkeypatch):
+    def test_migration_0002_adds_invoices_for_existing_users(self, fresh_db_url, monkeypatch):
         import sqlalchemy as sa
         from alembic import command
         from alembic.config import Config
 
         root = Path(__file__).resolve().parents[2]
-        url = f"sqlite:///{tmp_path / 'mig0002.db'}"
+        url = fresh_db_url  # fresh Postgres db in the P15 gate / CI, else tmp SQLite
         monkeypatch.setenv("AGENT_DATABASE_URL", url)
         import config.settings as settings_module
 
@@ -252,7 +252,7 @@ class TestMigrationAndSeed:
                     "INSERT INTO categories (id, user_id, name, description, rule, "
                     "is_needs_review, position, created_at) VALUES "
                     f"('test-c{i}', 'test-old', '{name}', '', 'label_only', "
-                    f"{1 if name == 'Needs review' else 0}, {i}, '2026-01-01')"))
+                    f"{'TRUE' if name == 'Needs review' else 'FALSE'}, {i}, '2026-01-01')"))
         command.upgrade(cfg, "0002_finance_invoices")
         with engine.connect() as conn:
             row = conn.execute(sa.text(

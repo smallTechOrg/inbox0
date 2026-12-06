@@ -32,7 +32,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 from api._common import error_body
-from api.session import set_session_cookie
+from api.session import cookie_secure, set_session_cookie
 from observability.logging import get_logger
 from zer0.issuer import CodeExchangeError, IdentityError, IssuerUnavailable, get_issuer
 from zer0.tokens import verify_id_token
@@ -178,7 +178,7 @@ def zer0_login(request: Request) -> Response:
         max_age=PENDING_TTL_S,
         httponly=True,
         samesite="lax",
-        secure=request.url.scheme == "https",
+        secure=cookie_secure(request),
         path="/",
     )
     log.info("zer0_login_started")

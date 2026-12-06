@@ -31,7 +31,11 @@ def _settings(monkeypatch, **env) -> Settings:
 class TestDefaults:
     def test_spec_defaults(self, monkeypatch):
         s = _settings(monkeypatch)
-        assert s.database_url == "sqlite:///./data/agent.db"
+        import getpass
+
+        # Phase 5: local default is the developer's local Postgres, database inbox0.
+        assert s.database_url == f"postgresql+psycopg://{getpass.getuser()}@127.0.0.1:5432/inbox0"
+        assert s.db_dialect == "postgresql"
         assert s.llm_base_url == "https://api.router0.smalltech.in/v1"
         assert s.llm_model == "claude-haiku-5-5"
         assert s.llm_api_key == ""
@@ -102,7 +106,7 @@ class TestPhase4Settings:
         assert s.mcp_callers == []
         assert s.gmail_fake_dir == ""
         assert s.mailbox_redirect_uri == "http://localhost:3000/api/mailboxes/oauth/callback"
-        assert s.db_dialect == "sqlite"
+        assert s.db_dialect == "postgresql"
 
     def test_p13_env_overrides(self, monkeypatch):
         s = _settings(
@@ -151,3 +155,60 @@ class TestPhase4Settings:
         assert m.get_settings().public_url == "http://one.example"  # cached
         m.reset_settings()
         assert m.get_settings().public_url == "http://two.example"
+
+
+class TestDatabaseUrl:
+    """Phase 5 (P15): AGENT_DATABASE_URL > composed AGENT_DB_* > local Postgres."""
+
+    HOSTED = dict(
+        AGENT_DB_HOST="10.110.112.7",
+        AGENT_DB_PORT="5432",
+        AGENT_DB_NAME="inbox0",
+        AGENT_DB_USER="inbox0_app",
+        AGENT_DB_SSLMODE="require",
+    )
+
+    def test_composed_from_db_parts_with_url_quoted_password(self, monkeypatch):
+        s = _settings(monkeypatch, AGENT_DB_PASSWORD="p@ss:w/rd%?#", **self.HOSTED)
+        assert s.database_url == (
+            "postgresql+psycopg://inbox0_app:p%40ss%3Aw%2Frd%25%3F%23@10.110.112.7:5432/inbox0"
+            "?sslmode=require"
+        )
+        assert s.db_dialect == "postgresql"
+        from sqlalchemy.engine import make_url
+
+        url = make_url(s.database_url)
+        assert url.password == "p@ss:w/rd%?#" and url.host == "10.110.112.7"
+        assert url.query["sslmode"] == "require" and url.database == "inbox0"
+
+    def test_explicit_url_wins_over_db_parts(self, monkeypatch):
+        s = _settings(
+            monkeypatch,
+            AGENT_DATABASE_URL="postgresql+psycopg://me@127.0.0.1/other",
+            AGENT_DB_PASSWORD="x",
+            **self.HOSTED,
+        )
+        assert s.database_url == "postgresql+psycopg://me@127.0.0.1/other"
+
+    def test_explicit_sqlite_url_still_works(self, monkeypatch):
+        s = _settings(monkeypatch, AGENT_DATABASE_URL="sqlite:///./zero_inbox.db")
+        assert s.database_url == "sqlite:///./zero_inbox.db" and s.db_dialect == "sqlite"
+
+    def test_bare_postgres_scheme_pins_psycopg(self, monkeypatch):
+        for raw in ("postgres://u@h/db", "postgresql://u@h/db"):
+            s = _settings(monkeypatch, AGENT_DATABASE_URL=raw)
+            assert s.database_url == "postgresql+psycopg://u@h/db"
+
+    def test_db_parts_without_host_fall_back_to_local_default(self, monkeypatch):
+        s = _settings(monkeypatch, AGENT_DB_PASSWORD="x", AGENT_DB_NAME="ignored")
+        assert s.database_url.endswith("@127.0.0.1:5432/inbox0")
+
+    def test_empty_password_and_sslmode_are_omitted(self, monkeypatch):
+        s = _settings(monkeypatch, AGENT_DB_HOST="db.internal", AGENT_DB_SSLMODE="")
+        assert s.database_url == "postgresql+psycopg://inbox0_app@db.internal:5432/inbox0"
+
+    def test_bad_port_is_a_validation_error(self, monkeypatch):
+        from pydantic import ValidationError
+
+        with pytest.raises(ValidationError):
+            _settings(monkeypatch, AGENT_DB_HOST="h", AGENT_DB_PORT="not-a-port")

@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 import json
-import re
+import hashlib
 from pathlib import Path
 
 FIXTURE_DIR = Path(__file__).resolve().parents[2] / "fixtures" / "fake_gmail"
@@ -111,9 +111,12 @@ def seed_invoice_user(db, *, user_id: str = USER_ID, mailboxes=(TOOLS, ADMIN), s
     if db.get(models.User, user_id) is None:
         db.add(models.User(id=user_id, email=f"{user_id}@example.com", name="Invoice Tester",
                            zer0_tenant="acme", zer0_sub=f"sub-{user_id}"))
+        db.flush()  # parent row first: Postgres enforces gmail_accounts.user_id → users.id
     for address in mailboxes:
+        # ids are String(36) — Postgres enforces the length (SQLite never did).
+        digest = hashlib.sha1(f"{user_id}|{address}".encode()).hexdigest()[:16]
         db.add(models.GmailAccount(
-            id=f"test-gma-{user_id}-{re.sub(r'[^a-z]', '', address)}",
+            id=f"test-gma-{digest}",
             user_id=user_id, google_email=address, refresh_token_encrypted="test-encrypted-token",
             status=status, purpose="invoices", scopes="",
         ))

@@ -8,6 +8,7 @@ reserved (``is_needs_review``), rule fixed ``label_only``.
 
 from __future__ import annotations
 
+import pytest
 from sqlalchemy import select
 
 from db.models import Category
@@ -31,6 +32,16 @@ EXPECTED_NAMES = (
     "Travel",
     "Needs review",
 )
+
+
+@pytest.fixture(autouse=True)
+def _users(db_session):
+    """The owning users exist first — Postgres enforces categories.user_id → users.id."""
+    from db.models import User
+
+    for uid in (USER_ID, "test-user-a", "test-user-b"):
+        db_session.add(User(id=uid, email=f"{uid}@example.com"))
+    db_session.commit()
 
 
 def _categories(session, user_id=USER_ID):

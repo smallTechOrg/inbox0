@@ -81,6 +81,13 @@ def sign_in(taxonomy_app):
 
     def _sign_in(user_id: str) -> None:
         from api import taxonomy
+        from db.models import User
+
+        # A signed-in user exists (Postgres enforces categories.user_id → users.id).
+        with _db() as session:
+            if session.get(User, user_id) is None:
+                session.add(User(id=user_id, email=f"{user_id}@example.com"))
+                session.commit()
 
         taxonomy_app.dependency_overrides[taxonomy.current_user_id] = lambda: user_id
 
@@ -246,9 +253,11 @@ def _decide_with(user_id: str, category_id: str) -> None:
     from db.models import Run, ThreadDecision, User
 
     with _db() as session:
-        session.add(User(id=user_id, email=f"{user_id}@example.com"))
+        if session.get(User, user_id) is None:  # sign_in() already created it
+            session.add(User(id=user_id, email=f"{user_id}@example.com"))
         run = Run(id=f"{user_id}-run", user_id=user_id, status="completed")
         session.add(run)
+        session.flush()  # parents first: Postgres enforces the FKs
         session.add(
             ThreadDecision(
                 id=f"{user_id}-dec",

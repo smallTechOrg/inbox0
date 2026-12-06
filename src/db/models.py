@@ -384,3 +384,44 @@ class DocumentFetch(Base):
     # attachment | hosted_link | body_render (ok rows); link_host = host only, never a URL
     source: Mapped[str | None] = mapped_column(String(16), nullable=True)
     link_host: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+
+# --- Free-text length safety (Phase 5 / P15: Postgres enforces VARCHAR(n)) ---------
+
+#: Columns holding text copied from mail headers / Gmail / profiles. SQLite never
+#: enforced their declared length; Postgres rejects an over-long value (a 500 on a
+#: long Subject). These — and only these — are clipped to their length on write.
+#: Identifier columns are deliberately absent: an over-long id is a bug and must fail.
+_FREE_TEXT_COLUMNS: dict[str, tuple[str, ...]] = {
+    "users": ("name",),
+    "thread_decisions": ("sender", "subject", "snippet"),
+    "mutations": ("label_name",),
+    "invoice_candidates": ("from_addr", "subject"),
+    "document_fetches": ("mime", "link_host"),
+}
+
+
+def truncate_free_text_columns() -> set[tuple[str, str]]:
+    """``{(table, column)}`` clipped to their declared length on insert/update."""
+    return {(t, c) for t, cols in _FREE_TEXT_COLUMNS.items() for c in cols}
+
+
+def _clip_free_text(_mapper, _connection, target) -> None:
+    table = target.__table__
+    for name in _FREE_TEXT_COLUMNS.get(table.name, ()):
+        value = getattr(target, name, None)
+        limit = getattr(table.c[name].type, "length", None)
+        if isinstance(value, str) and limit and len(value) > limit:
+            setattr(target, name, value[:limit])
+
+
+def _install_free_text_clipping() -> None:
+    from sqlalchemy import event
+
+    for mapper in Base.registry.mappers:
+        if mapper.local_table.name in _FREE_TEXT_COLUMNS:
+            event.listen(mapper, "before_insert", _clip_free_text)
+            event.listen(mapper, "before_update", _clip_free_text)
+
+
+_install_free_text_clipping()

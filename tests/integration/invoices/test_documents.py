@@ -82,15 +82,28 @@ def test_attachment_bytes_exact_audited_and_never_persisted(found, db_session, t
 
     # --- the scan: no DB column, no file under the data dir / tmp DB dir holds the bytes
     db_session.commit()
-    _isolated_db.dispose()
-    db_file = Path(str(_isolated_db.url).replace("sqlite:///", ""))
     needles = [MARKER, fixture[:64], result["data_base64"][:64].encode(),
                base64.b64encode(MARKER)]
+    if _isolated_db.dialect.name == "postgresql":
+        # Postgres mode: scan every row of every table (the DB is not a tmp file).
+        from sqlalchemy import text
+
+        from db.models import Base
+
+        with _isolated_db.connect() as conn:
+            for table in Base.metadata.sorted_tables:
+                for row in conn.execute(text(f'SELECT * FROM "{table.name}"')):
+                    blob = repr(tuple(row)).encode("utf-8", "backslashreplace")
+                    for needle in needles:
+                        assert needle not in blob, f"document bytes found in table {table.name}"
+    _isolated_db.dispose()
     for path in [p for p in tmp_path.rglob("*") if p.is_file()]:
         blob = path.read_bytes()
         for needle in needles:
             assert needle not in blob, f"document bytes found in {path}"
-    assert db_file.exists()
+    if _isolated_db.dialect.name == "sqlite":
+        db_file = Path(str(_isolated_db.url).replace("sqlite:///", ""))
+        assert db_file.exists()
     new_tmp = set(_snapshot(tmp_path)) - set(tmp_before)
     assert all(Path(p).name.startswith("test.db") for p in new_tmp), new_tmp
     data_after = _snapshot(REPO_DATA_DIR)
