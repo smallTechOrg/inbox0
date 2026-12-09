@@ -92,3 +92,34 @@ def test_read_mail_gmail_errors_are_plain_and_audited(monkeypatch, db_session, s
     assert reason in exc.value.reason
     row = db_session.query(MailAccess).one()
     assert row.outcome == ("refused" if status == 404 else "error") and reason in row.reason
+
+
+def test_missing_google_client_id_is_a_per_mailbox_error_not_a_crash(monkeypatch, db_session):
+    """Prod regression (2026-12-09): AGENT_GOOGLE_CLIENT_ID unset → 'The tool failed unexpectedly'."""
+    import channels.gmail.oauth as oauth
+    from config.settings import reset_settings
+    from mail_access.audit import MailAccessFailed
+    from mail_access.reader import read_mail
+    from mail_access.search import search_mail
+    from security.crypto import TokenCipher
+    from tests.integration.invoices.support import TOOLS, USER_ID, seed_invoice_user
+
+    monkeypatch.setenv("AGENT_GMAIL_FAKE_DIR", "")
+    reset_settings()
+    seed_invoice_user(db_session, mailboxes=(TOOLS,))
+    from db.models import GmailAccount
+
+    acct = db_session.query(GmailAccount).one()
+    acct.refresh_token_encrypted = TokenCipher().encrypt("refresh-token")
+    db_session.commit()
+
+    def unconfigured(*a, **k):
+        raise oauth.OAuthConfigError("AGENT_GOOGLE_CLIENT_ID is not set — add it to .env")
+
+    monkeypatch.setattr(oauth, "google_oauth_config", unconfigured)
+    result = search_mail(db_session, USER_ID, query="from:x", caller="zer0", act_sub=None)
+    assert result["mailboxes"] == [{"address": TOOLS, "searched": False, "results": 0,
+                                    "error": "oauth_unconfigured"}]
+    with pytest.raises(MailAccessFailed) as exc:
+        read_mail(db_session, USER_ID, mailbox=TOOLS, message_id="m1", caller="zer0", act_sub=None)
+    assert "not configured" in exc.value.reason

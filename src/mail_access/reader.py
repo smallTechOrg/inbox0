@@ -210,6 +210,9 @@ def read_mail(
     except MailSourceError as exc:
         if exc.reason == "needs_reconnect":
             refuse("Reconnect this mailbox in inbox0 to read its mail", MailAccessFailed)
+        if exc.reason == "oauth_unconfigured":
+            refuse("inbox0's Google sign-in is not configured on this server — ask the inbox0 admin",
+                   MailAccessFailed)
         if "HTTP 404" in str(exc) or "HTTP 400" in str(exc):
             refuse(not_found)
         refuse(f"Gmail could not return the message ({exc.reason})", MailAccessFailed)

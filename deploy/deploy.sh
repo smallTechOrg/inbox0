@@ -138,7 +138,12 @@ step_deploy() {
   done
   note "env vars (names only): fixed ${FIXED_ENV[*]%%=*}; optional-from-env ${OPTIONAL_ENV[*]}"
   if [ -z "${AGENT_GOOGLE_CLIENT_ID:-}" ]; then
-    note "warning: AGENT_GOOGLE_CLIENT_ID is not set in this environment: mailbox connect will report Google OAuth unconfigured"
+    # Without it every Gmail token refresh fails (find_invoices, search_mail, read_mail, mailbox connect) —
+    # a deploy that drops it breaks production silently (2026-12-09). CI: set repo variable AGENT_GOOGLE_CLIENT_ID.
+    if [ "$APPLY" -eq 1 ]; then
+      echo "ERROR: AGENT_GOOGLE_CLIENT_ID is not set; refusing to deploy (it would break every Gmail call)" >&2; exit 1
+    fi
+    note "warning: AGENT_GOOGLE_CLIENT_ID is not set in this environment: an --apply deploy would be refused"
   fi
   local names=() p
   for p in "${SECRET_PAIRS[@]}"; do names+=("${p#*=}"); done

@@ -47,11 +47,14 @@ __all__ = [
     "ERROR_NEEDS_RECONNECT",
     "ERROR_RATE_LIMITED",
     "ERROR_GMAIL",
+    "ERROR_OAUTH_UNCONFIGURED",
 ]
 
 ERROR_NEEDS_RECONNECT = "needs_reconnect"
 ERROR_RATE_LIMITED = "rate_limited"
 ERROR_GMAIL = "gmail_error"
+#: inbox0's Google OAuth client (AGENT_GOOGLE_CLIENT_ID/SECRET) is not configured on this deployment.
+ERROR_OAUTH_UNCONFIGURED = "oauth_unconfigured"
 
 #: Safety cap on messages scanned per mailbox per find.
 MAX_MESSAGES_PER_MAILBOX = 2000
@@ -341,12 +344,15 @@ def gmail_service_for(db: "Session", account: "GmailAccount"):
     """A googleapiclient Gmail service for one mailbox (raises ``MailSourceError``)."""
     from googleapiclient.discovery import build
 
+    from channels.gmail.oauth import OAuthConfigError
     from channels.gmail.store import mailbox_credentials
 
     try:
         credentials = mailbox_credentials(db, account)
     except ReauthRequired as exc:
         raise MailSourceError(ERROR_NEEDS_RECONNECT, str(exc)) from exc
+    except OAuthConfigError as exc:  # deploy misconfiguration: a plain per-mailbox error, never a crash
+        raise MailSourceError(ERROR_OAUTH_UNCONFIGURED, str(exc)) from exc
     return build("gmail", "v1", credentials=credentials, cache_discovery=False)
 
 
