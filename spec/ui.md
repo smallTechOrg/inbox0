@@ -71,6 +71,15 @@ their fixed Gmail label shown; "Needs review"
   size, outcome. Empty state: "account0 has not fetched any invoice yet."
 - The write-mode banner is unchanged (the finder never writes to Gmail).
 
+## Phase 6 additions (SMA-175)
+
+- **Signed-out honesty band** gains: "If you use inbox0 from Zer0, Zer0 can search your connected mailboxes and read
+  an email you ask about — never stored here, never read by inbox0's AI." (`data-testid="honesty-zer0-mail"`)
+- **12. Mail access log** (anchor `#mail-access`, after the Invoice access log): last 50 `mail_accesses` — time,
+  "Zer0 for <you>", what (search: the query in monospace + "n results"; read: the subject + "n characters", "(clipped)"
+  when truncated), mailbox(es), outcome chip + reason. Refresh button. Empty state: "Zer0 has not searched or read
+  your mail yet." No body text is ever shown. There is no search box: Zer0 is the interface.
+
 ## Stub convention (binding)
 
 Every non-functional surface carries the same visual badge component ("Coming in

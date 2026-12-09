@@ -1,10 +1,12 @@
-"""The three inbox0 MCP tools (spec/capabilities/mcp-server.md › Tools).
+"""The inbox0 MCP tools (spec/capabilities/mcp-server.md › Tools; mail-access.md for the Zer0-only pair).
 
 Each tool is a thin wrapper over an existing service:
 
 * ``list_mailboxes``       → :func:`channels.gmail.store.list_user_mailboxes`
 * ``find_invoices``        → :func:`invoices.finder.find_invoices` (metadata only)
 * ``get_invoice_document`` → :func:`invoices.documents.get_invoice_document` (delegated-only: account0)
+* ``search_mail``          → :func:`mail_access.search.search_mail` (Zer0 only; metadata)
+* ``read_mail``            → :func:`mail_access.reader.read_mail` (Zer0 only; one message's text)
 
 The person is ALWAYS the inbox0 user resolved from the verified ``X-Zer0-Identity`` (``zer0_tenant``,
 ``zer0_sub``) — never from arguments — so a call can only reach the asking person's own mailboxes. Who may call
@@ -27,6 +29,8 @@ if TYPE_CHECKING:  # pragma: no cover
 
 #: The delegated scope every inbox0 tool needs (zer0 spec/identity.md › C.4).
 SCOPE_INVOICES_READ = "inbox0:invoices.read"
+#: Scope name for the mail tools. They are Zer0-only (no ``act``), so no delegated identity reaches them today.
+SCOPE_MAIL_READ = "inbox0:mail.read"
 
 #: ``data_base64`` cap (mcp-server.md › Business Rules): 20 MiB encoded.
 MAX_ENCODED_BYTES = 20 * 1024 * 1024
@@ -57,6 +61,8 @@ class Tool:
     run: Callable[["Session", CallContext, dict[str, Any]], dict[str, Any]]
     #: Refused without ``act`` (mcp-server.md: get_invoice_document is account0-only).
     delegated_only: bool = False
+    #: Refused unless the bearer is Zer0's and the identity has no ``act`` (mail-access.md).
+    zer0_only: bool = False
     scope: str = SCOPE_INVOICES_READ
 
 
@@ -240,6 +246,55 @@ def _get_invoice_document(db: "Session", ctx: CallContext, args: dict[str, Any])
     return result
 
 
+# ---------------------------------------------------------------------------- search_mail / read_mail
+def audit_mail_refusal(db: "Session", ctx: CallContext, tool: str, args: dict[str, Any], reason: str) -> None:
+    """A ``mail_accesses`` row (outcome ``refused``) for an MCP-level refusal of a known person."""
+    from mail_access.audit import record
+
+    if ctx.user is None:
+        return
+    raw = args if isinstance(args, dict) else {}
+    query = raw.get("query") if isinstance(raw.get("query"), str) else None
+    mailbox = raw.get("mailbox") if isinstance(raw.get("mailbox"), str) else None
+    message_id = raw.get("message_id") if isinstance(raw.get("message_id"), str) else None
+    record(db, user_id=ctx.user.id, tool=tool, caller=ctx.caller, act_sub=ctx.act_sub, outcome="refused",
+           reason=reason, query=(query or "")[:500] or None, mailboxes=[mailbox[:320]] if mailbox else [],
+           message_id=(message_id or "")[:64] or None)
+
+
+def _search_mail(db: "Session", ctx: CallContext, args: dict[str, Any]) -> dict[str, Any]:
+    from mail_access.audit import MailAccessRefused
+    from mail_access.search import search_mail
+
+    url = f"{public_url()}/#mail-access"
+    if ctx.user is None:
+        return {"query": args.get("query"), "mailboxes": [], "messages": [], "next_page_token": None,
+                "url": url, "message": sign_in_message()}
+    try:
+        result = search_mail(db, ctx.user.id, query=args.get("query"), mailboxes=args.get("mailboxes"),
+                             max_results=args.get("max_results"), page_token=args.get("page_token"),
+                             caller=ctx.caller, act_sub=ctx.act_sub)
+    except MailAccessRefused as exc:  # already audited
+        raise ToolError(exc.reason) from None
+    result["url"] = url
+    if not result["mailboxes"]:
+        result["message"] = sign_in_message()
+    return result
+
+
+def _read_mail(db: "Session", ctx: CallContext, args: dict[str, Any]) -> dict[str, Any]:
+    from mail_access.audit import MailAccessRefused
+    from mail_access.reader import read_mail
+
+    if ctx.user is None:
+        raise ToolError(sign_in_message())
+    try:
+        return read_mail(db, ctx.user.id, mailbox=args.get("mailbox"), message_id=args.get("message_id"),
+                         max_chars=args.get("max_chars"), caller=ctx.caller, act_sub=ctx.act_sub)
+    except MailAccessRefused as exc:  # already audited
+        raise ToolError(exc.reason) from None
+
+
 # ---------------------------------------------------------------------------- registry
 TOOLS: list[Tool] = [
     Tool(
@@ -298,6 +353,54 @@ TOOLS: list[Tool] = [
         },
         run=_get_invoice_document,
         delegated_only=True,
+    ),
+    Tool(
+        name="search_mail",
+        description=(
+            "Search the asking person's connected mailboxes (all mail incl. archived and Sent; never Spam/Trash) "
+            "with Gmail search syntax, e.g. 'from:billing@aws.com after:2026/11/01 has:attachment' or "
+            "'subject:(offer letter)'. Returns metadata only (mailbox, message_id, date, from, to, subject, "
+            "snippet, labels, attachment names) newest first, up to max_results per mailbox. Pass "
+            "next_page_token back as page_token (with the same query) for more. Use read_mail for an email's text."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "minLength": 1, "maxLength": 500,
+                          "description": "Gmail search query (same syntax as the Gmail search box)"},
+                "mailboxes": {"type": "array", "items": {"type": "string"},
+                              "description": "Mailbox addresses to search (default: all connected)"},
+                "max_results": {"type": "integer", "minimum": 1, "maximum": 25, "default": 10,
+                                "description": "Results per mailbox per page"},
+                "page_token": {"type": "string", "description": "next_page_token from a previous call"},
+            },
+            "required": ["query"],
+            "additionalProperties": False,
+        },
+        run=_search_mail,
+        zer0_only=True,
+        scope=SCOPE_MAIL_READ,
+    ),
+    Tool(
+        name="read_mail",
+        description=(
+            "Read one email's text (mailbox + message_id from search_mail): headers (from, to, cc, date, subject), "
+            "labels, attachment names and body_text (the plain-text part, or the HTML part as text), clipped to "
+            "max_chars with truncated=true. Attachment contents are never returned."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "mailbox": {"type": "string"},
+                "message_id": {"type": "string"},
+                "max_chars": {"type": "integer", "minimum": 1000, "maximum": 100000, "default": 20000},
+            },
+            "required": ["mailbox", "message_id"],
+            "additionalProperties": False,
+        },
+        run=_read_mail,
+        zer0_only=True,
+        scope=SCOPE_MAIL_READ,
     ),
 ]
 

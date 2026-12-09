@@ -386,6 +386,31 @@ class DocumentFetch(Base):
     link_host: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
 
+
+class MailAccess(Base):
+    """Audit of one ``search_mail`` / ``read_mail`` MCP call (spec/data.md › mail_accesses) — never a body."""
+
+    __tablename__ = "mail_accesses"
+    __table_args__ = (Index("ix_mail_accesses_user_created", "user_id", "created_at"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=False, index=True
+    )
+    tool: Mapped[str] = mapped_column(String(16), nullable=False)  # search_mail | read_mail
+    caller: Mapped[str] = mapped_column(String(16), nullable=False)
+    act_sub: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    mailboxes: Mapped[str] = mapped_column(String(1000), nullable=False, default="")
+    query: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    message_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    subject: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    result_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    body_chars: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    truncated: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=sa_false())
+    outcome: Mapped[str] = mapped_column(String(16), nullable=False)  # ok | refused | error
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, nullable=False)
+
 # --- Free-text length safety (Phase 5 / P15: Postgres enforces VARCHAR(n)) ---------
 
 #: Columns holding text copied from mail headers / Gmail / profiles. SQLite never
@@ -398,6 +423,7 @@ _FREE_TEXT_COLUMNS: dict[str, tuple[str, ...]] = {
     "mutations": ("label_name",),
     "invoice_candidates": ("from_addr", "subject"),
     "document_fetches": ("mime", "link_host"),
+    "mail_accesses": ("mailboxes", "query", "subject"),
 }
 
 

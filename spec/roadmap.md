@@ -25,7 +25,8 @@ run**, and every Gmail mutation is recorded in a full audit trail.
 3. **Bodies never leave the machine.** No email body is ever sent to any LLM.
    Classification uses sender, subject, headers (List-Unsubscribe, Reply-To), Gmail
    signals (category tab, thread size, has-user-replied), attachment filenames + mime
-   types, and the ~90-char Gmail snippet only.
+   types, and the ~90-char Gmail snippet only. *(Narrow amendments: Phase 4 — invoice documents to account0;
+   Phase 6 — `read_mail` to Zer0 at the person's request. inbox0's own LLM never sees a body.)*
 4. **One coherent surface.** A single dashboard — no screen sprawl.
 5. **Manual trigger only.** No schedules, ever.
 6. **Resumable, never-redo.** A dead run (rate limit, crash) continues exactly where
@@ -236,6 +237,38 @@ without bearer → 401, `/auth/zer0/login` → 302 to the production Zer0).
 
 **How the user tests it:** open https://inbox0.smalltech.in → Sign in with Google → connect tools@ and admin@ →
 Invoice finder for last month shows candidates; then account0's Collect month (account0 roadmap P15).
+
+### Phase 6 — Mail search & read for Zer0 (SMA-175)
+
+**Goal:** a person asks Zer0 in Slack to find and read their mail; Zer0 calls inbox0's `search_mail` (Gmail search
+syntax across all connected mailboxes, metadata) and `read_mail` (one message's text) over MCP. Zer0 only. The
+dashboard gains a read-only **Mail access log**.
+
+**Principle amendment (narrow, binding from Phase 6):** (3) *Bodies never leave the machine* — inbox0's own LLM still
+never sees a body; a body may leave inbox0 only in a `read_mail` response to Zer0 for the person's own mailbox, never
+stored (architecture.md › Privacy Boundary › Amendment 2).
+
+**Capabilities:** [mail-access](capabilities/mail-access.md).
+
+**Slices** (disjoint paths):
+
+| Slice | Owns | Depends on |
+|---|---|---|
+| `db-0005` | `alembic/versions/0005_mail_accesses.py`, `src/db/models.py` (`MailAccess`) | — |
+| `mail-access` | `src/mail_access/`, `src/mcp/tools.py` + `server.py` (two tools, Zer0-only policy), `src/api/mail.py`, `tests/integration/mail_access/`, isolation-test update | `db-0005` |
+| `frontend-p6` | `frontend/src/components/MailAccessLog.tsx`, `lib/api.ts`/`types.ts`, Dashboard §12, honesty band, `tests/e2e/p13/mail-access-log.spec.ts` | API contract |
+
+**Gate:**
+
+```
+uv run pytest tests/unit tests/integration -q && pnpm --dir frontend build && ./scripts/gate-p13.sh
+```
+(gate-p13 runs the full suite, the live router0 call and the p13 Playwright folder, which now includes the Mail
+access log spec.)
+
+**How the user tests it:** deploy, then in Slack ask Zer0 "search my mail for invoices from Cloudnine last month" →
+Zer0 lists matches with mailbox/date/subject; ask "read the latest one" → Zer0 quotes the email. Open the dashboard →
+**Mail access log** shows the search (query, mailboxes, result count) and the read (subject, characters returned).
 
 ### Later — Persistent mail index (requested 2026-12-06, not scheduled)
 

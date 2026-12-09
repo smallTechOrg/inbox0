@@ -103,7 +103,7 @@ def test_copies_every_row_ids_types_and_token_bytes_exactly(source, fresh_db_url
         assert s.get(models.Mutation, "test-mut-src").simulated is True
     with engine.connect() as conn:
         rev = conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar()
-    assert rev == "0004_document_fetch_source"
+    assert rev == "0005_mail_accesses"
     engine.dispose()
 
 

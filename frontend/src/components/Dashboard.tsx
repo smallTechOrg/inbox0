@@ -8,6 +8,7 @@ import { ActivityFeed } from './ActivityFeed'
 import { CommandStrip } from './CommandStrip'
 import { Header } from './Header'
 import { InvoiceAccessLog } from './InvoiceAccessLog'
+import { MailAccessLog } from './MailAccessLog'
 import { InvoiceFinder } from './InvoiceFinder'
 import { MailboxesSection } from './MailboxesSection'
 import { CostsStub, LedgerStub, ProfilesStub } from './Phase2Stubs'
@@ -265,6 +266,7 @@ export function Dashboard({ me, onSignedOut }: { me: Me; onSignedOut: () => void
         <>
           <InvoiceFinder onFailure={handleFailure} />
           <InvoiceAccessLog you={you} onFailure={handleFailure} />
+          <MailAccessLog you={you} onFailure={handleFailure} />
         </>
       )}
 

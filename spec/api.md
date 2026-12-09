@@ -63,3 +63,10 @@ traceback). All routes are per-session-user scoped.
 
 `GET /api/health` adds `zer0_issuer_configured`, `mcp_callers` (names with a token set), `llm` (`router0`, model,
 key present) and `db` (`sqlite` / `postgresql`).
+
+## Phase 6 — Mail search & read for Zer0 (SMA-175)
+
+| Method Path | Does |
+|---|---|
+| `GET /api/mail/access-log?limit=50` | Recent `mail_accesses` rows, newest first (1–200): `{created_at, tool, caller, mailboxes, query, message_id, subject, result_count, body_chars, truncated, outcome, reason}`. Never body text. |
+| `POST /mcp` | Adds tools `search_mail` and `read_mail` ([mail-access](capabilities/mail-access.md)); Zer0 bearer + plain identity only. |

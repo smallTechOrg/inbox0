@@ -189,6 +189,7 @@ def create_app() -> FastAPI:
     # Phase 4 (P13) routers — skeletons owned by later slices; each declares its
     # FULL paths, so they are included with no prefix.
     from api import invoices as invoices_api
+    from api import mail as mail_api
     from api import mailboxes
     from mcp import server as mcp_server
     from zer0 import login as zer0_login
@@ -196,6 +197,7 @@ def create_app() -> FastAPI:
     app.include_router(zer0_login.router)    # /auth/zer0/*
     app.include_router(mailboxes.router)     # /api/mailboxes*
     app.include_router(invoices_api.router)  # /api/invoices/*
+    app.include_router(mail_api.router)      # /api/mail/* (Phase 6)
     app.include_router(mcp_server.router)    # /mcp
 
     # Serve the built Next.js static export (pnpm --dir frontend build → frontend/out).

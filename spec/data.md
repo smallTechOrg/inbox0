@@ -116,10 +116,19 @@ for finder calls; `provider` = `router0` from Phase 4.
 ## Phase 5 (cross-repo P15)
 Same schema on PostgreSQL 17 (Cloud SQL); Alembic migrations `0001`–`0003` run unchanged on Postgres.
 
+## Phase 6 additions (SMA-175) — migration `0005_mail_accesses`
+
+### mail_accesses (audit; never a body)
+`id`, `user_id`, `tool` (`search_mail` | `read_mail`), `caller`, `act_sub` (nullable), `mailboxes` (comma-separated
+addresses searched / the one read, ≤ 1000), `query` (nullable, ≤ 500; the Gmail search string), `message_id`
+(nullable), `subject` (nullable, ≤ 300; read only), `result_count` (nullable), `body_chars` (nullable; characters
+returned), `truncated` (bool), `outcome` (`ok` | `refused` | `error`), `reason` (nullable), `created_at`.
+Indexed (`user_id`, `created_at`).
+
 ## Relationships
 
 users 1—1 gmail_accounts; users 1—N categories/runs/thread_decisions/mutations/
 run_events/llm_calls/sender_profiles/inbox_snapshots; runs 1—N thread_decisions,
 mutations, run_events, llm_calls; categories 1—N thread_decisions, sender_profiles.
 Phase 4: users 1—N gmail_accounts (was 1—1), invoice_find_runs, document_fetches; invoice_find_runs 1—N
-invoice_candidates.
+invoice_candidates. Phase 6: users 1—N mail_accesses.

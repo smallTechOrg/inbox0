@@ -37,6 +37,7 @@ EXPECTED_TABLES = {
     "invoice_find_runs",
     "invoice_candidates",
     "document_fetches",
+    "mail_accesses",
 }
 
 
