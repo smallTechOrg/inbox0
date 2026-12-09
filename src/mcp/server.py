@@ -11,7 +11,9 @@ Auth, in this order:
 2. **Identity on every tools/call** (no legacy mode): ``X-Zer0-Identity`` verified by
    :func:`zer0.tokens.verify_identity` (contract A + v1.1).
 3. **Per-tool policy**: ``viewer``+; ``linked: false`` refused; delegated-only tools (``get_invoice_document``)
-   need ``act.sub == "account0"`` AND the account0 bearer, else "Only account0 can fetch invoice documents"; with
+   need ``act.sub == "account0"`` AND the account0 bearer, else "Only account0 can fetch invoice documents";
+   Zer0-only tools (``search_mail``, ``read_mail``) need the zer0 bearer and NO ``act``, else "Only Zer0 can search
+   or read mail"; with
    ``act`` → ``act.sub`` = bearer caller and the tool's scope in ``scope``; without ``act`` → caller must be ``zer0``.
 
 Refusals are ``isError: true`` tool results with a plain reason, never JSON-RPC errors. One structured log line per
@@ -31,7 +33,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
-from mcp.tools import BY_NAME, TOOLS, CallContext, Tool, ToolError, audit_refusal
+from mcp.tools import BY_NAME, TOOLS, CallContext, Tool, ToolError, audit_mail_refusal, audit_refusal
 from observability.logging import get_logger
 
 router = APIRouter()
@@ -50,6 +52,7 @@ ACT_MISMATCH = "The Zer0 identity was issued for {act}, but this call was made b
 MISSING_SCOPE = "The Zer0 identity does not grant {scope}, which {tool} needs."
 NOT_DELEGATED = "{caller} must call inbox0 with a delegated Zer0 identity (act + scope)."
 ONLY_ACCOUNT0 = "Only account0 can fetch invoice documents"
+ONLY_ZER0 = "Only Zer0 can search or read mail"
 FAILED = "The tool failed unexpectedly."
 
 
@@ -134,6 +137,9 @@ def _authorize(identity, caller: str, tool: Tool) -> None:
         # get_invoice_document: act.sub must be account0 AND the bearer must be account0's — a caller
         # delegating to itself (zer0 bearer + act.sub=zer0) never reaches document bytes.
         raise Refusal(ONLY_ACCOUNT0, "refused_delegated_only")
+    if tool.zer0_only and (caller != "zer0" or identity.act_sub is not None):
+        # search_mail / read_mail: the person asking Zer0 directly — never a delegated agent (mail-access.md).
+        raise Refusal(ONLY_ZER0, "refused_zer0_only")
     if identity.act_sub is not None:
         if tool.scope not in identity.scopes:
             raise Refusal(MISSING_SCOPE.format(scope=tool.scope, tool=tool.name), "refused_scope")
@@ -182,6 +188,8 @@ def _call_tool(params: dict[str, Any], caller: str, identity_header: str | None)
             except Refusal as refused:
                 if tool.delegated_only:
                     audit_refusal(db, ctx, args, refused.reason)
+                elif tool.zer0_only:
+                    audit_mail_refusal(db, ctx, tool.name, args, refused.reason)
                 return done(_error(refused.reason), refused.decision)
             try:
                 payload = tool.run(db, ctx, args)
@@ -192,6 +200,10 @@ def _call_tool(params: dict[str, Any], caller: str, identity_header: str | None)
                 extra = {"size": payload.get("size"), "sha256": payload.get("sha256")}
             elif tool.name == "find_invoices":
                 extra = {"candidates": len(payload.get("candidates") or [])}
+            elif tool.name == "search_mail":
+                extra = {"results": len(payload.get("messages") or [])}
+            elif tool.name == "read_mail":  # never the text itself
+                extra = {"body_chars": payload.get("body_chars"), "truncated": payload.get("truncated")}
             decision = "allowed" if user is not None else "unknown_person"
             return done(tool_result(payload), decision, **extra)
     except Exception as exc:  # noqa: BLE001 — a tool failure is a tool error, never a transport error

@@ -33,11 +33,12 @@ def test_ping(client):
     assert r.json() == {"jsonrpc": "2.0", "id": "p-1", "result": {}}
 
 
-def test_tools_list_has_exactly_the_three_read_only_tools_unfiltered(client):
+def test_tools_list_has_exactly_the_read_only_tools_unfiltered(client):
     # no identity header at all: tools/list is not filtered
     for bearer in (ZER0_TOKEN, ACCOUNT0_TOKEN):
         tools = rpc(client, "tools/list", bearer=bearer).json()["result"]["tools"]
-        assert [t["name"] for t in tools] == ["list_mailboxes", "find_invoices", "get_invoice_document"]
+        assert [t["name"] for t in tools] == ["list_mailboxes", "find_invoices", "get_invoice_document",
+                                             "search_mail", "read_mail"]
         for tool in tools:
             assert tool["annotations"] == {"readOnlyHint": True}
             assert tool["inputSchema"]["type"] == "object"

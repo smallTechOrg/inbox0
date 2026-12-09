@@ -83,7 +83,11 @@ def test_empty_body_is_a_render_error():
 
 DOCUMENTS = SRC / "invoices" / "documents.py"
 RENDER = SRC / "invoices" / "render.py"
-#: The raw-content readers of the fake Gmail — only documents.py may call them.
+#: Phase 6 (architecture.md › Amendment 2): read_mail's body reader for Zer0.
+MAIL_READER = SRC / "mail_access" / "reader.py"
+#: The ONLY modules that may read a body or attachment bytes.
+BODY_READERS = {DOCUMENTS, MAIL_READER}
+#: The raw-content readers of the fake Gmail — only BODY_READERS may call them.
 RAW_READERS = {"read_body", "read_attachment_bytes", "fetch_thread_body"}
 #: Pre-existing Phase-1 method with a body read (no caller anywhere — asserted below).
 LEGACY_BODY_READ = ("channels/gmail/adapter.py", "fetch_thread_body")
@@ -114,7 +118,7 @@ def test_only_documents_calls_attachments_or_reads_bodies():
     offenders = []
     for path, tree in _modules():
         rel = path.relative_to(SRC).as_posix()
-        if path == DOCUMENTS:
+        if path in BODY_READERS:
             continue
         parents = _enclosing_functions(tree)
         for node in ast.walk(tree):
@@ -133,7 +137,7 @@ def test_only_documents_calls_attachments_or_reads_bodies():
                     where = (rel, _func_name(node, parents))
                     if where != LEGACY_BODY_READ:
                         offenders.append(f"{rel}:{node.lineno} unmasked format={fmt.value} read")
-    assert offenders == [], "body/attachment reads outside invoices/documents.py:\n" + "\n".join(offenders)
+    assert offenders == [], "body/attachment reads outside the body readers:\n" + "\n".join(offenders)
 
 
 def test_documents_actually_holds_the_reads():
@@ -154,13 +158,22 @@ def _imports(path: Path) -> set[str]:
     return names
 
 
-@pytest.mark.parametrize("path", [DOCUMENTS, RENDER], ids=["documents", "render"])
+def test_mail_reader_actually_holds_the_reads():
+    tree = ast.parse(MAIL_READER.read_text(encoding="utf-8"))
+    calls = {n.func.attr for n in ast.walk(tree)
+             if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)}
+    assert {"attachments", "read_body"} <= calls
+    # read_mail never touches attachment BYTES — only text parts (attachments() serves large text parts)
+    assert "read_attachment_bytes" not in calls
+
+
+@pytest.mark.parametrize("path", [DOCUMENTS, RENDER, MAIL_READER], ids=["documents", "render", "mail_reader"])
 def test_documents_and_render_never_import_llm(path):
     bad = {m for m in _imports(path) if m == "llm" or m.startswith("llm.") or ".llm" in m}
     assert bad == set()
-    # nor transitively through the invoices modules they import
+    # nor transitively through the invoices / mail_access modules they import
     for module in _imports(path):
-        if module.startswith("invoices."):
+        if module.startswith(("invoices.", "mail_access.")):
             sub = SRC / (module.replace(".", "/") + ".py")
             assert not {m for m in _imports(sub) if m == "llm" or m.startswith("llm.")}, sub
 
