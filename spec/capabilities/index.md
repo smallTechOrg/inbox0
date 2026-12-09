@@ -37,3 +37,9 @@ must be deleted.
 ## Phase 5 — Hosted (cross-repo P15)
 
 Postgres (Cloud SQL) + Cloud Run deploy; no new capability file (architecture.md › Deployment).
+
+## Phase 6 — Mail search & read for Zer0 (SMA-175)
+
+| Capability | One line |
+|---|---|
+| [mail-access](mail-access.md) | `search_mail` (Gmail query, all mail, metadata) + `read_mail` (one message's text) over MCP for Zer0 only; Mail access log on the dashboard |

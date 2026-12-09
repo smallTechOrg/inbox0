@@ -92,6 +92,22 @@ The "never fetched" rule gets exactly one exception, [invoice-finder](capabiliti
 5. **Code-path isolation** — `src/invoices/documents.py` is the only module that may call
    `attachments.get` or read a body; it does not import `src/llm/`, and an import-lint test enforces both.
 
+### Amendment 2 (Phase 6 / SMA-175): mail bodies to Zer0 on request — narrow exception
+
+The inbox0 LLM rule is **still unchanged**: no inbox0 prompt ever contains a body. One more path may read a body and
+send it out of inbox0, [mail-access](capabilities/mail-access.md) `read_mail`:
+
+1. **Only to Zer0, only on request** — MCP `read_mail` with Zer0's bearer token and a plain (no `act`) Zer0 identity
+   for the person; account0 and delegated identities are refused. Zer0's own model reads the text it receives —
+   that is the point of the tool, and the user's explicit decision (2026-12-10).
+2. **Only the person's own connected mailboxes** — the person comes from the verified identity; the mailbox must be
+   one of theirs.
+3. **Streamed, never persisted** — the text lives in memory for that request only; no DB column, file, cache or log
+   line holds it. `mail_accesses` records message id, subject, `body_chars` and outcome only (sentinel test).
+4. **Code-path isolation** — `src/mail_access/reader.py` is the only other module (besides
+   `src/invoices/documents.py`) that may read a body; it does not import `src/llm/` (import-lint test).
+5. Search (`search_mail`) is metadata only (the same `fields`-masked read as the invoice finder).
+
 ## Invoice finder, MCP and Zer0 (Phase 4 / P13)
 
 ```
@@ -103,6 +119,8 @@ Zer0 (Slack) ──Bearer AGENT_MCP_TOKEN_ZER0 + X-Zer0-Identity(aud inbox0)─�
                      find_invoices ──► src/invoices/finder.py ──► Gmail (all connected mailboxes, metadata)
                                                      │                 └─► router0 (metadata-only tier)
                      get_invoice_document ─► src/invoices/documents.py ─► Gmail attachment / body → PDF (memory)
+                     search_mail ─► src/mail_access/search.py ─► Gmail q (all mail, metadata)        [Zer0 only]
+                     read_mail ───► src/mail_access/reader.py ─► Gmail body → text (memory)          [Zer0 only]
 ```
 - `src/zer0/`: `issuer.py` (discovery + JWKS cache), `tokens.py` (verify A + v1.1), `login.py` (`/auth/zer0/*`).
 - `src/mcp/`: `server.py` (JSON-RPC transport as tools0 `spec/mcp.md`), `tools.py` (the three tools).
@@ -116,6 +134,8 @@ Zer0 (Slack) ──Bearer AGENT_MCP_TOKEN_ZER0 + X-Zer0-Identity(aud inbox0)─�
   `<dir>/<mailbox>/`. `uv run python -m src.cli seed-fake-mailboxes --tenant <slug> --sub <zer0 sub> --email <addr>`
   creates the user and one `invoices` mailbox per sub-directory (refused unless `AGENT_GMAIL_FAKE_DIR` is set).
 - `src/prompts/invoice_candidate.md`: the metadata-tier prompt (agent.md › Invoice candidate tier).
+- `src/mail_access/` (Phase 6): `search.py` (`search_mail`: Gmail `q` per mailbox, per-mailbox paging, metadata via
+  `invoices.mail_source`), `reader.py` (`read_mail`: body → text, clipped), `audit.py` (`mail_accesses` rows).
 
 ## LLM (Phase 4 / P13 change)
 

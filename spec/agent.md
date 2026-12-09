@@ -91,6 +91,7 @@ FastAPI background task and streams its events over SSE.
 | Is this thread an invoice candidate? | **Routing + resource-aware optimisation** (agentic-ai.md #2, #16): rule tier → sender-history tier → ONE batched metadata-only LLM call per ≤ 25 leftover threads (≤ 8 per find) → `unscreened`. Not a LangGraph graph: a find is a synchronous request with a bounded loop, no resumability need (account0 re-calls), so plain functions in `src/invoices/finder.py`. |
 | Read the invoice itself (amounts, In/Out) | **Not inbox0's job** — account0 extracts with its own model. inbox0's AI never sees bodies or bytes (privacy boundary). |
 | Answer "which invoices did we get?" in Slack | **MCP / tool use** (#10, #5): Zer0's model calls `find_invoices`; inbox0 adds no model to that path. |
+| "Find / read my mail about X" in Slack (Phase 6) | **MCP / tool use**: Zer0's model writes the Gmail query and calls `search_mail`, then `read_mail`; inbox0 adds no model to that path (no query rewriting, no summarising — bodies never reach inbox0's LLM). |
 | Agent-to-agent with account0 | **A2A** (#15) via MCP with Zer0-sanctioned delegation (`act`, scope); **guardrails** (#18): candidate allowlist, delegated-only tool, import-lint isolation of `documents.py` from `src/llm/`. |
 
 ### Invoice candidate tier (LLM call contract)
