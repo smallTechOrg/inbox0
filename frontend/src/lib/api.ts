@@ -11,6 +11,7 @@ import {
   type InvoiceFetchLogRow,
   type InvoiceFindResult,
   type InvoiceMailboxStat,
+  type MailAccessRow,
   type Mailbox,
   type MailboxPurpose,
   type Me,
@@ -195,6 +196,28 @@ function normalizeFetchLog(raw: unknown): InvoiceFetchLogRow[] {
   })
 }
 
+function normalizeMailAccessLog(raw: unknown): MailAccessRow[] {
+  if (!Array.isArray(raw)) return []
+  return raw.map((x) => {
+    const r = asRecord(x)
+    const num = (v: unknown) => (v == null ? null : Number(v))
+    return {
+      created_at: strOrNull(r.created_at),
+      tool: str(r.tool),
+      caller: str(r.caller) || 'zer0',
+      mailboxes: Array.isArray(r.mailboxes) ? r.mailboxes.map((m) => str(m)).filter(Boolean) : [],
+      query: strOrNull(r.query),
+      message_id: strOrNull(r.message_id),
+      subject: strOrNull(r.subject),
+      result_count: num(r.result_count),
+      body_chars: num(r.body_chars),
+      truncated: r.truncated === true,
+      outcome: str(r.outcome),
+      reason: strOrNull(r.reason),
+    }
+  })
+}
+
 function normalizeMe(raw: unknown): Me {
   const r = asRecord(raw)
   const user = asRecord(r.user ?? r)
@@ -326,6 +349,10 @@ export const api = {
     },
     fetchLog: async (limit = 50) =>
       normalizeFetchLog(await request<unknown>(`/api/invoices/fetch-log?limit=${limit}`)),
+  },
+  mail: {
+    accessLog: async (limit = 50) =>
+      normalizeMailAccessLog(await request<unknown>(`/api/mail/access-log?limit=${limit}`)),
   },
 }
 

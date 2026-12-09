@@ -108,6 +108,22 @@ export interface InvoiceFetchLogRow {
   reason: string | null
 }
 
+/** Phase 6 (SMA-175): one `mail_accesses` row — Zer0's search_mail / read_mail. Never body text. */
+export interface MailAccessRow {
+  created_at: string | null
+  tool: 'search_mail' | 'read_mail' | string
+  caller: string
+  mailboxes: string[]
+  query: string | null
+  message_id: string | null
+  subject: string | null
+  result_count: number | null
+  body_chars: number | null
+  truncated: boolean
+  outcome: string
+  reason: string | null
+}
+
 export interface Health {
   zer0_issuer_configured: boolean
   /** Read-only mode: every mailbox gmail.readonly, no Gmail writes. */

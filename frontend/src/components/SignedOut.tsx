@@ -71,6 +71,13 @@ export function SignedOut() {
         If you allow account0 (in Zer0), inbox0 passes invoice PDFs from your connected mailboxes to
         account0 on request — never stored here, never read by inbox0&rsquo;s AI.
       </p>
+      <p
+        className="zi-body max-w-2xl rounded-zi-r-lg border border-zi-border bg-zi-bg-subtle px-6 py-4 text-left text-zi-fg-muted"
+        data-testid="honesty-zer0-mail"
+      >
+        If you use inbox0 from Zer0, Zer0 can search your connected mailboxes and read an email you ask
+        about — never stored here, never read by inbox0&rsquo;s AI.
+      </p>
     </main>
   )
 }
