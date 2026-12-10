@@ -1,28 +1,13 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import { api, LOGIN_URL, ZER0_LOGIN_URL } from '../lib/api'
+import { ZER0_LOGIN_URL } from '../lib/api'
 
 /**
  * The signed-out front door (spec/ui.md § Signed-out state): hero, one
- * "Sign in with Google" action, and the honesty band. The only backend call
- * is the secret-free `GET /api/health`, which says whether sign-in goes via
- * Zer0 (Phase 4) — same button, same look, plus a one-line caption.
+ * "Sign in with Google" action (always through Zer0 — the only sign-in), and the
+ * honesty band.
  */
 export function SignedOut() {
-  const [viaZer0, setViaZer0] = useState(false)
-
-  useEffect(() => {
-    let alive = true
-    api
-      .health()
-      .then((h) => alive && setViaZer0(h.zer0_issuer_configured))
-      .catch(() => undefined) // health unreachable → legacy Google sign-in link
-    return () => {
-      alive = false
-    }
-  }, [])
-
   return (
     <main className="mx-auto flex min-h-screen max-w-[var(--zi-content-max)] flex-col items-center justify-center gap-10 px-6 py-16 text-center">
       <div className="max-w-xl space-y-4">
@@ -36,17 +21,15 @@ export function SignedOut() {
 
       <div className="flex flex-col items-center gap-2">
         <a
-          href={viaZer0 ? ZER0_LOGIN_URL : LOGIN_URL}
+          href={ZER0_LOGIN_URL}
           className="zi-btn zi-btn-primary zi-btn-lg no-underline"
           data-testid="sign-in"
         >
           Sign in with Google
         </a>
-        {viaZer0 && (
-          <p className="zi-caption text-zi-fg-muted" data-testid="sign-in-caption">
-            One Google sign-in for all smallTech agents
-          </p>
-        )}
+        <p className="zi-caption text-zi-fg-muted" data-testid="sign-in-caption">
+          One Google sign-in for all smallTech agents
+        </p>
       </div>
 
       {/* The honesty band — what the agent does and does not do. */}

@@ -54,8 +54,8 @@ def test_gmail_searcher_passes_query_and_paging():
     svc = MailGmail({"": {"messages": [{"id": "a"}, {"id": "b"}], "nextPageToken": "P2"},
                      "P2": {"messages": [{"id": "c"}]}}, {})
     searcher = _GmailSearcher(svc, "me@x.test", sleep=lambda s: None)
-    assert searcher.page("from:aws", 2, None) == (["a", "b"], "P2")
-    assert searcher.page("from:aws", 2, "P2") == (["c"], None)
+    assert searcher.page("from:aws", 2, None)[:2] == (["a", "b"], "P2")
+    assert searcher.page("from:aws", 2, "P2")[:2] == (["c"], None)
     assert svc.list_calls[0] == {"userId": "me", "q": "from:aws", "includeSpamTrash": False, "maxResults": 2}
     assert svc.list_calls[1]["pageToken"] == "P2"
 
@@ -81,7 +81,7 @@ def test_read_mail_gmail_errors_are_plain_and_audited(monkeypatch, db_session, s
     from mail_access.audit import MailAccessRefused
     from tests.integration.invoices.support import TOOLS, USER_ID, seed_invoice_user
 
-    monkeypatch.setenv("AGENT_GMAIL_FAKE_DIR", "")
+    monkeypatch.setenv("INBOX0_GMAIL_FAKE_DIR", "")
     reset_settings()
     seed_invoice_user(db_session)
     svc = MailGmail({}, {}, errors=[_http_error(status)] * 3)
@@ -95,7 +95,7 @@ def test_read_mail_gmail_errors_are_plain_and_audited(monkeypatch, db_session, s
 
 
 def test_missing_google_client_id_is_a_per_mailbox_error_not_a_crash(monkeypatch, db_session):
-    """Prod regression (2026-12-09): AGENT_GOOGLE_CLIENT_ID unset → 'The tool failed unexpectedly'."""
+    """Prod regression (2026-12-09): INBOX0_GOOGLE_CLIENT_ID unset → 'The tool failed unexpectedly'."""
     import channels.gmail.oauth as oauth
     from config.settings import reset_settings
     from mail_access.audit import MailAccessFailed
@@ -104,7 +104,7 @@ def test_missing_google_client_id_is_a_per_mailbox_error_not_a_crash(monkeypatch
     from security.crypto import TokenCipher
     from tests.integration.invoices.support import TOOLS, USER_ID, seed_invoice_user
 
-    monkeypatch.setenv("AGENT_GMAIL_FAKE_DIR", "")
+    monkeypatch.setenv("INBOX0_GMAIL_FAKE_DIR", "")
     reset_settings()
     seed_invoice_user(db_session, mailboxes=(TOOLS,))
     from db.models import GmailAccount
@@ -114,7 +114,7 @@ def test_missing_google_client_id_is_a_per_mailbox_error_not_a_crash(monkeypatch
     db_session.commit()
 
     def unconfigured(*a, **k):
-        raise oauth.OAuthConfigError("AGENT_GOOGLE_CLIENT_ID is not set — add it to .env")
+        raise oauth.OAuthConfigError("INBOX0_GOOGLE_CLIENT_ID is not set — add it to .env")
 
     monkeypatch.setattr(oauth, "google_oauth_config", unconfigured)
     result = search_mail(db_session, USER_ID, query="from:x", caller="zer0", act_sub=None)

@@ -16,7 +16,7 @@ skills — nothing workflow-related lives in this repo.
   `invoices/documents.py` (PDFs to account0) and `mail_access/reader.py` (`read_mail` to Zer0, at the
   user's request) — never stored, import-lint isolated from `src/llm/`.
 - Every Gmail mutation is audited before it happens and reversible per run; never delete mail.
-- LLM: router0 only (OpenAI-compatible gateway, `AGENT_LLM_API_KEY`/`AGENT_LLM_BASE_URL`/`AGENT_LLM_MODEL`);
+- LLM: router0 only (OpenAI-compatible gateway, `INBOX0_LLM_API_KEY`/`INBOX0_LLM_BASE_URL`/`INBOX0_LLM_MODEL`);
   router0 does provider failover; hard per-call timeouts. No other LLM vendors or direct provider calls.
 - Tests run against the real LLM/API keys in `.env`; the test-isolation guard must keep the live
   Gmail account untouched — never weaken it.

@@ -1,7 +1,7 @@
 """Signed session cookie + the current-user surface (``GET /api/me``).
 
 The session cookie (``zi_session``) carries ``{"uid": <user_id>}``, signed with
-``AGENT_SECRET_KEY`` via itsdangerous — which is **required**; there is no dev
+``INBOX0_SECRET_KEY`` via itsdangerous — which is **required**; there is no dev
 fallback key, because a published constant would make every session forgeable.
 
 Every ``/api/*`` route depends on :func:`require_user_id`, the single user-scope
@@ -106,7 +106,7 @@ def cookie_secure(request: Request | None) -> bool:
     """``Secure`` flag for EVERY cookie inbox0 sets (session, Google state, Zer0 pending,
     mailbox state).
 
-    True when the deployment's public URL is https (``AGENT_PUBLIC_URL`` — hosted on
+    True when the deployment's public URL is https (``INBOX0_PUBLIC_URL`` — hosted on
     Cloud Run the browser only ever sees https, while the backend itself is reached
     over plain http on 127.0.0.1 behind the Next.js server), when the request arrived
     over TLS, or when a proxy says it did (``X-Forwarded-Proto: https``).

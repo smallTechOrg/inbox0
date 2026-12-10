@@ -156,7 +156,7 @@ class TestGmailWriteGuard:
 class TestIsolationFlag:
     def test_the_choke_point_flag_is_exported_for_every_test(self):
         # Layer 1 of the guard: the mutation choke point contract.
-        assert os.environ.get("AGENT_TEST_ISOLATION") == "1"
+        assert os.environ.get("INBOX0_TEST_ISOLATION") == "1"
 
 
 class TestRowGuard:

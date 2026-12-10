@@ -3,7 +3,7 @@
 THE GUARD (spec/architecture.md § Test-Isolation Guard) — four independent
 layers, none of which has an opt-out:
 
-1. ``AGENT_TEST_ISOLATION=1`` is exported before any ``src`` module can be
+1. ``INBOX0_TEST_ISOLATION=1`` is exported before any ``src`` module can be
    imported. CROSS-SLICE CONTRACT: the Gmail mutation choke point in
    ``src/channels/gmail/mutations.py`` must, when this flag is set, write the
    audit row and return the mutation as applied WITHOUT calling Gmail's write
@@ -12,7 +12,7 @@ layers, none of which has an opt-out:
    any non-GET request to the Gmail API raises ``RealGmailError`` before it is
    sent. This holds even if the choke point ignores the flag.
 3. DB binding: every test runs against a throwaway SQLite file under
-   ``tmp_path`` — or, with ``AGENT_TEST_DATABASE_URL`` set (the P15 gate / CI),
+   ``tmp_path`` — or, with ``INBOX0_TEST_DATABASE_URL`` set (the P15 gate / CI),
    a throwaway ``inbox0_test_<hex>`` Postgres database this session created
    (tests/pg.py); ``assert_isolated_db`` refuses ``agent.db`` / ``data/`` /
    anything outside the pytest temp root / any other Postgres database.
@@ -29,9 +29,9 @@ from __future__ import annotations
 import os
 
 # Layer 1: exported before any src import (pytest imports conftest first).
-os.environ["AGENT_TEST_ISOLATION"] = "1"
+os.environ["INBOX0_TEST_ISOLATION"] = "1"
 # Read-only mode is a deployment choice (.env); the suite tests both modes explicitly.
-os.environ["AGENT_GMAIL_READ_ONLY"] = "false"
+os.environ["INBOX0_GMAIL_READ_ONLY"] = "false"
 
 import pytest  # noqa: E402
 
@@ -103,9 +103,8 @@ def _hermetic_zer0_env(request, monkeypatch):
     if "tests/live" in str(request.node.path).replace("\\", "/"):
         yield
         return
-    for key in ("AGENT_ZER0_ISSUER", "AGENT_ZER0_TENANT", "AGENT_ZER0_TENANTS"):
+    for key in ("INBOX0_ZER0_ISSUER", "INBOX0_ZER0_TENANT", "INBOX0_ZER0_TENANTS"):
         monkeypatch.setenv(key, "")
-    monkeypatch.setenv("AGENT_LEGACY_LOGIN", "false")
     yield
 
 
@@ -116,7 +115,7 @@ def _hermetic_zer0_env(request, monkeypatch):
 
 @pytest.fixture(scope="session")
 def _pg_session_url():
-    """Postgres mode (``AGENT_TEST_DATABASE_URL`` set): ONE fresh ``inbox0_test_<hex>``
+    """Postgres mode (``INBOX0_TEST_DATABASE_URL`` set): ONE fresh ``inbox0_test_<hex>``
     database per test session, built by the real ``alembic upgrade head`` and dropped at
     the end. ``None`` = SQLite mode (a throwaway file per test)."""
     from tests.pg import create_test_database, drop_test_database, migrate_to_head, server_url_from_env
@@ -170,7 +169,7 @@ def _isolated_db(tmp_path, monkeypatch, _pg_session_url):
         url = f"sqlite:///{db_file}"
     else:
         url = _pg_session_url
-    monkeypatch.setenv("AGENT_DATABASE_URL", url)
+    monkeypatch.setenv("INBOX0_DATABASE_URL", url)
     monkeypatch.setenv("DATABASE_URL", url)
 
     # Postgres: the app's own engine options (session TimeZone=UTC); SQLite: a plain engine.
@@ -287,14 +286,14 @@ def _no_real_gmail_write(monkeypatch):
 def _require_llm_key():
     """Real-LLM tests fail loudly — never silently skip — without the router0 key.
 
-    Presence-only: ``Settings.has_llm_key`` resolves ``AGENT_LLM_API_KEY`` (or the
+    Presence-only: ``Settings.has_llm_key`` resolves ``INBOX0_LLM_API_KEY`` (or the
     legacy ``INBOX0_LLM_API_KEY`` / ``AGENT_ROUTER0_API_KEY``) from env/.env.
     """
     from config.settings import get_settings
 
     if not get_settings().has_llm_key:
         pytest.fail(
-            "AGENT_LLM_API_KEY (router0) is not set (env/.env) — real-key tests cannot run."
+            "INBOX0_LLM_API_KEY (router0) is not set (env/.env) — real-key tests cannot run."
         )
 
 

@@ -2,7 +2,7 @@
 
 Hosted on Cloud Run the browser talks https to Next.js, which proxies to the backend over
 plain http on 127.0.0.1 — so the backend's own request scheme is ``http``. ``Secure`` must
-therefore follow ``AGENT_PUBLIC_URL`` (https) or ``X-Forwarded-Proto: https``, for the
+therefore follow ``INBOX0_PUBLIC_URL`` (https) or ``X-Forwarded-Proto: https``, for the
 session cookie, the legacy Google state cookie, the Zer0 pending cookie and the mailbox
 state cookie alike.
 """
@@ -40,10 +40,10 @@ def _is_secure(line: str) -> bool:
 
 @pytest.fixture(autouse=True)
 def _env(monkeypatch):
-    monkeypatch.setenv("AGENT_SECRET_KEY", "secure-cookie-test-secret")
-    monkeypatch.setenv("AGENT_GOOGLE_CLIENT_ID", "test-google-client.apps.googleusercontent.com")
-    monkeypatch.setenv("AGENT_GOOGLE_CLIENT_SECRET", "test-google-secret")
-    monkeypatch.setenv("AGENT_GMAIL_FAKE_DIR", "")
+    monkeypatch.setenv("INBOX0_SECRET_KEY", "secure-cookie-test-secret")
+    monkeypatch.setenv("INBOX0_GOOGLE_CLIENT_ID", "test-google-client.apps.googleusercontent.com")
+    monkeypatch.setenv("INBOX0_GOOGLE_CLIENT_SECRET", "test-google-secret")
+    monkeypatch.setenv("INBOX0_GMAIL_FAKE_DIR", "")
     from config.settings import reset_settings
 
     reset_settings()
@@ -55,7 +55,7 @@ def _env(monkeypatch):
 def _public(monkeypatch, url: str) -> None:
     from config.settings import reset_settings
 
-    monkeypatch.setenv("AGENT_PUBLIC_URL", url)
+    monkeypatch.setenv("INBOX0_PUBLIC_URL", url)
     reset_settings()
 
 
@@ -116,16 +116,6 @@ def test_full_zer0_sign_in_sets_a_secure_session_cookie(_isolated_db, zer0, monk
         done = client.get(f"{parts.path}?{parts.query}", follow_redirects=False)
     assert done.status_code == 302, done.text
     assert _is_secure(_set_cookie(done, COOKIE_NAME))
-
-
-# ------------------------------------------------------------------ legacy Google state
-def test_google_signin_state_cookie_is_secure_on_https_public_url(api_client, monkeypatch):
-    from api import auth
-
-    _public(monkeypatch, HTTPS_PUBLIC)
-    r = api_client.get("/auth/google/login", follow_redirects=False)
-    assert r.status_code == 302, r.text
-    assert _is_secure(_set_cookie(r, auth.STATE_COOKIE))
 
 
 # ------------------------------------------------------------------ mailbox connect state

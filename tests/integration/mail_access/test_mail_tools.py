@@ -50,7 +50,9 @@ def test_search_by_sender_returns_metadata_newest_first(client, mcp_env, db_sess
     assert first["mailbox"] == TOOLS and first["subject"] == "Invoice INV-7781 for November 2026"
     assert first["attachments"] and set(first["attachments"][0]) == {"filename", "mime", "size"}
     assert set(first) == {"mailbox", "message_id", "thread_id", "date", "from", "to", "subject", "snippet",
-                          "labels", "attachments"}  # no body field at all
+                          "labels", "attachments", "url"}  # no body field at all
+    assert first["url"].startswith("https://mail.google.com/")
+    assert data["truncated"] is False and data["total"] == len(data["messages"])
     assert data["next_page_token"] is None and data["url"].endswith("/#mail-access")
 
     (row,) = _rows(db_session)
@@ -199,3 +201,20 @@ def test_unknown_person_gets_nothing(client, mcp_env, db_session):
     assert "Sign in to inbox0" in error_text(
         call(client, "read_mail", {"mailbox": TOOLS, "message_id": "t-001-cloudnine-invoice"}, identity=ident))
     assert _rows(db_session) == []
+
+
+# ---------------------------------------------------------------------------- agent standard § MCP
+def test_search_mail_limit_and_from_to(client, mcp_env, db_session):
+    every = ok(_search(client, mcp_env, query="from:billing@cloudnine.test"))
+    assert every["total"] == 3 and every["truncated"] is False
+    page = ok(_search(client, mcp_env, query="from:billing@cloudnine.test", limit=2))
+    # limit is spread over the two mailboxes: one message each per page
+    assert len(page["messages"]) == 1 and page["truncated"] is True and page["total"] == 3
+    dated = ok(_search(client, mcp_env, query="from:billing@cloudnine.test", **{"from": "2026-11-01"}))
+    assert "t-005-old-invoice" not in [m["message_id"] for m in dated["messages"]]
+    assert "after:" in dated["query"]
+
+
+def test_search_mail_bad_limit_and_dates_are_refused(client, mcp_env, db_session):
+    assert "limit must be" in error_text(_search(client, mcp_env, query="x", limit=51))
+    assert "ISO 8601" in error_text(_search(client, mcp_env, query="x", **{"to": "soon"}))

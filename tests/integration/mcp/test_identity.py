@@ -97,11 +97,11 @@ def test_unknown_kid_triggers_exactly_one_refetch(client, mcp_env):
 def test_tenant_not_allowed(client, mcp_env, monkeypatch):
     from config.settings import reset_settings
 
-    monkeypatch.setenv("AGENT_ZER0_TENANTS", "other-org, third")
+    monkeypatch.setenv("INBOX0_ZER0_TENANTS", "other-org, third")
     reset_settings()
     assert "does not serve the Zer0 tenant 'acme'" in error_text(
         call(client, "list_mailboxes", identity=plain(mcp_env)))
-    monkeypatch.setenv("AGENT_ZER0_TENANTS", "other-org,acme")
+    monkeypatch.setenv("INBOX0_ZER0_TENANTS", "other-org,acme")
     reset_settings()
     ok(call(client, "list_mailboxes", identity=plain(mcp_env)))
 
@@ -166,7 +166,7 @@ def test_issuer_unreachable_is_refused_plainly(client, mcp_env, monkeypatch):
     from zer0.issuer import reset_issuer_cache
 
     token = plain(mcp_env)
-    monkeypatch.setenv("AGENT_ZER0_ISSUER", "http://127.0.0.1:9")  # nothing listens on the discard port
+    monkeypatch.setenv("INBOX0_ZER0_ISSUER", "http://127.0.0.1:9")  # nothing listens on the discard port
     reset_settings()
     reset_issuer_cache()
     reason = error_text(call(client, "list_mailboxes", identity=token))

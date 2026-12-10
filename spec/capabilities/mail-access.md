@@ -11,14 +11,14 @@ Tracked as Linear SMA-175. Phase 6 in [roadmap](../roadmap.md).
 ## Inputs
 | Input | Type | Source | Required |
 |---|---|---|---|
-| `search_mail` args: `query` (Gmail search syntax, 1–500 chars), `mailboxes?` (addresses; default all connected), `max_results?` (per mailbox, 1–25, default 10), `page_token?` | MCP `tools/call` | Zer0 | `query` |
+| `search_mail` args: `query` (Gmail search syntax, 1–500 chars), `mailboxes?` (addresses; default all connected), `from?`/`to?` (ISO date or date-time, `to` exclusive; dates in `timezone?`, default Asia/Kolkata; added to the query as `after:`/`before:` epoch seconds), `limit?` (messages per page over all mailboxes, default 20, max 50, spread evenly per mailbox), `max_results?` (deprecated: per mailbox, 1–25), `page_token?` | MCP `tools/call` | Zer0 | `query` |
 | `read_mail` args: `mailbox`, `message_id`, `max_chars?` (1 000–100 000, default 20 000) | MCP `tools/call` | Zer0 | `mailbox`, `message_id` |
 | Zer0 bearer + plain `X-Zer0-Identity` (no `act`) | headers | Zer0 | yes |
 
 ## Outputs
 | Output | Type | Destination |
 |---|---|---|
-| `search_mail` → `query`, `mailboxes` [`address`, `searched`, `results`, `error`], `messages` [`mailbox`, `message_id`, `thread_id`, `date`, `from`, `to`, `subject`, `snippet`, `labels`, `attachments` [`filename`, `mime`, `size`]], `next_page_token`, `url` | MCP result | Zer0 |
+| `search_mail` → `query`, `mailboxes` [`address`, `searched`, `results`, `error`], `messages` [`mailbox`, `message_id`, `thread_id`, `date`, `from`, `to`, `subject`, `snippet`, `labels`, `attachments` [`filename`, `mime`, `size`], `url` (Gmail link)], `next_page_token`, `total` (Gmail's estimate), `truncated`, `url` | MCP result | Zer0 |
 | `read_mail` → `mailbox`, `message_id`, `thread_id`, `date`, `from`, `to`, `cc`, `subject`, `labels`, `attachments` [`filename`, `mime`, `size`], `body_text`, `body_format` (`text` \| `html_as_text` \| `none`), `body_chars` (full length), `truncated` (bool) | MCP result | Zer0 |
 | One `mail_accesses` row per call (never a body) | DB | Mail access log |
 | `GET /api/mail/access-log` rows | JSON | dashboard §12 |

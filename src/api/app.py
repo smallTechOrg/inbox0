@@ -115,7 +115,7 @@ def create_app() -> FastAPI:
     from config.settings import refuse_unsafe_config, require_secret_key
 
     require_secret_key()  # fail fast, readably (FatalConfigError, exit code 78)
-    refuse_unsafe_config()  # e.g. AGENT_GMAIL_FAKE_DIR with an https AGENT_PUBLIC_URL
+    refuse_unsafe_config()  # e.g. INBOX0_GMAIL_FAKE_DIR with an https INBOX0_PUBLIC_URL
 
     app = FastAPI(title="Zero Inbox", version=VERSION, lifespan=_lifespan)
     _install_handlers(app)
@@ -146,6 +146,23 @@ def create_app() -> FastAPI:
             )
         return response
 
+    @app.get("/health")
+    def standard_health():
+        """smallTech agent standard § Health: public, no login, cheap. ``{"status": "ok", "version": <short sha>}``;
+        ``{"status": "error"}`` with 503 when the database does not answer. ``version`` = ``INBOX0_VERSION``."""
+        from sqlalchemy import text
+
+        from config.settings import get_settings
+        from db.session import create_db_session
+
+        version = get_settings().version
+        try:
+            with create_db_session() as db:
+                db.execute(text("SELECT 1"))
+        except Exception:  # noqa: BLE001 — any DB failure is "error", never a traceback
+            return JSONResponse(status_code=503, content={"status": "error", "version": version})
+        return {"status": "ok", "version": version}
+
     @app.get("/api/health")
     async def health() -> dict:
         """Liveness + config sanity — presence booleans only, never a secret.
@@ -160,6 +177,7 @@ def create_app() -> FastAPI:
             {
                 "status": "ok",
                 "version": VERSION,
+                "deployed_version": s.version,
                 "google_oauth_configured": s.has_google_oauth,
                 "zer0_issuer_configured": s.zer0_enabled,
                 "gmail_read_only": s.gmail_read_only,

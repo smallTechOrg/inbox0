@@ -62,5 +62,5 @@ async def test_a_stalled_router0_batch_fails_fast_through_the_client():
 
 
 def test_missing_api_key_fails_fast_with_the_env_var_name():
-    with pytest.raises(LLMError, match="AGENT_LLM_API_KEY"):
+    with pytest.raises(LLMError, match="INBOX0_LLM_API_KEY"):
         Router0Provider(api_key="", default_model="m")

@@ -20,9 +20,9 @@ import {
 } from './types'
 
 /** Sign-in and OAuth entry points — spec/api.md § Auth & Account. */
-export const LOGIN_URL = '/auth/google/login'
-/** Phase 4: sign-in via Zer0 when the backend reports `zer0_issuer_configured`. */
+/** Sign-in is only through Zer0 (smallTech agent standard § Sign-in). */
 export const ZER0_LOGIN_URL = '/auth/zer0/login'
+export const LOGIN_URL = ZER0_LOGIN_URL
 
 /**
  * Per-mailbox Google consent (spec/api.md Phase 4) — a browser navigation,

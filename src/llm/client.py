@@ -4,11 +4,11 @@ Everything in the app talks to :class:`LLMClient`; nothing imports a provider
 directly. Semantics (spec/architecture.md § LLM (Phase 4 / P13 change)):
 
 * **router0 only.** Every call goes to smallTech's OpenAI-compatible router0
-  gateway (``AGENT_LLM_BASE_URL`` / ``AGENT_LLM_API_KEY`` / ``AGENT_LLM_MODEL``).
+  gateway (``INBOX0_LLM_BASE_URL`` / ``INBOX0_LLM_API_KEY`` / ``INBOX0_LLM_MODEL``).
   router0 does the upstream provider failover; the upstream that served a call
   comes back as ``LLMResult.routed_provider`` (``X-Router0-Provider``). There is
   no client-side failover, so ``fallback_events`` is always empty.
-* **Hard per-call timeout** (``AGENT_LLM_TIMEOUT_SECONDS``): a stalled provider
+* **Hard per-call timeout** (``INBOX0_LLM_TIMEOUT_SECONDS``): a stalled provider
   is impossible by construction (``asyncio.wait_for`` in the provider layer).
 * **Full accounting surfaced to callers**: every provider call comes back on
   ``BatchClassification.calls`` (provider, routed provider, model, tokens,

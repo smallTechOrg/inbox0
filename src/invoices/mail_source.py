@@ -10,7 +10,7 @@ snippet, attachment part metadata incl. size). Two implementations:
   server-side (only part ids, filenames, mime types, sizes and headers arrive).
   429 backs off ≤ 3 tries then ``rate_limited``; a refused token →
   ``needs_reconnect``.
-* :class:`FakeMailSource` — reads ``AGENT_GMAIL_FAKE_DIR`` via
+* :class:`FakeMailSource` — reads ``INBOX0_GMAIL_FAKE_DIR`` via
   :class:`channels.gmail.adapter.FakeGmailAdapter` (tests/gates only).
 
 This module never reads a body or attachment bytes — that is
@@ -53,7 +53,7 @@ __all__ = [
 ERROR_NEEDS_RECONNECT = "needs_reconnect"
 ERROR_RATE_LIMITED = "rate_limited"
 ERROR_GMAIL = "gmail_error"
-#: inbox0's Google OAuth client (AGENT_GOOGLE_CLIENT_ID/SECRET) is not configured on this deployment.
+#: inbox0's Google OAuth client (INBOX0_GOOGLE_CLIENT_ID/SECRET) is not configured on this deployment.
 ERROR_OAUTH_UNCONFIGURED = "oauth_unconfigured"
 
 #: Safety cap on messages scanned per mailbox per find.
@@ -153,7 +153,7 @@ def _parse_date(value: str | None) -> datetime | None:
 
 
 # ---------------------------------------------------------------------------
-# Fake (AGENT_GMAIL_FAKE_DIR)
+# Fake (INBOX0_GMAIL_FAKE_DIR)
 # ---------------------------------------------------------------------------
 
 
@@ -357,7 +357,7 @@ def gmail_service_for(db: "Session", account: "GmailAccount"):
 
 
 def mail_source_for(db: "Session", account: "GmailAccount") -> MailSource:
-    """The fake source when ``AGENT_GMAIL_FAKE_DIR`` is set, else real Gmail."""
+    """The fake source when ``INBOX0_GMAIL_FAKE_DIR`` is set, else real Gmail."""
     root = _fake_dir()
     if root:
         from channels.gmail.adapter import FakeGmailAdapter

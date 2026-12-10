@@ -20,7 +20,7 @@ Guarantees enforced *here*, not by callers:
    handles idempotently — never a mutation without an audit row.
 2. **Closed op set.** Any op outside :data:`ALLOWED_MUTATIONS` raises
    :class:`ForbiddenMutation`. There is no delete/trash/spam surface anywhere.
-3. **Test-isolation guard.** When ``AGENT_GMAIL_WRITE_DISABLED=1`` (set by the
+3. **Test-isolation guard.** When ``INBOX0_GMAIL_WRITE_DISABLED=1`` (set by the
    test suite / e2e fixtures) the mutation is recorded and returned as applied
    without calling Gmail's write API. Read paths stay real. Additionally,
    ``tests/conftest.py`` wraps :meth:`GmailMutator._execute` so a real
@@ -69,8 +69,10 @@ INVERSE_MUTATION: dict[str, str] = {
 
 #: The env flags honoured by the test-isolation guard (see module docstring).
 #: Either one being "1" disables live Gmail writes.
-WRITE_DISABLED_ENV = "AGENT_GMAIL_WRITE_DISABLED"
-TEST_ISOLATION_ENV = "AGENT_TEST_ISOLATION"
+WRITE_DISABLED_ENV = "INBOX0_GMAIL_WRITE_DISABLED"
+TEST_ISOLATION_ENV = "INBOX0_TEST_ISOLATION"
+#: The pre-standard names of the same two flags; still honoured (a guard only ever gets stricter).
+LEGACY_GUARD_ENVS = ("AGENT_GMAIL_WRITE_DISABLED", "AGENT_TEST_ISOLATION")
 
 
 class ForbiddenMutation(ChannelError):
@@ -79,7 +81,7 @@ class ForbiddenMutation(ChannelError):
 
 def gmail_writes_disabled() -> bool:
     """True when the test-isolation guard, or read-only mode, has switched Gmail writes off."""
-    if os.environ.get(WRITE_DISABLED_ENV, "") == "1" or os.environ.get(TEST_ISOLATION_ENV, "") == "1":
+    if any(os.environ.get(name, "") == "1" for name in (WRITE_DISABLED_ENV, TEST_ISOLATION_ENV, *LEGACY_GUARD_ENVS)):
         return True
     from channels.gmail.oauth import gmail_read_only
 

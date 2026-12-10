@@ -224,7 +224,7 @@ _ISSUERS_LOCK = threading.Lock()
 
 
 def get_issuer() -> Issuer:
-    """The cached :class:`Issuer` for ``AGENT_ZER0_ISSUER``; :class:`IssuerUnavailable` if unset."""
+    """The cached :class:`Issuer` for ``INBOX0_ZER0_ISSUER``; :class:`IssuerUnavailable` if unset."""
     from config.settings import get_settings
 
     url = norm_issuer(get_settings().zer0_issuer)

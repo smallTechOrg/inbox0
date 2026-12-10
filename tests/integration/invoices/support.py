@@ -99,8 +99,8 @@ def install_stub_llm(monkeypatch, provider: StubProvider | None = None) -> StubP
 def use_fake_gmail(monkeypatch, root: Path | str = FIXTURE_DIR) -> None:
     from config.settings import reset_settings
 
-    monkeypatch.setenv("AGENT_GMAIL_FAKE_DIR", str(root))
-    monkeypatch.setenv("AGENT_PUBLIC_URL", "http://localhost:3000")
+    monkeypatch.setenv("INBOX0_GMAIL_FAKE_DIR", str(root))
+    monkeypatch.setenv("INBOX0_PUBLIC_URL", "http://localhost:3000")
     reset_settings()
 
 

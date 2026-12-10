@@ -164,7 +164,7 @@ def test_mail_source_for_real_mailbox_reauth_is_needs_reconnect(monkeypatch):
     from channels.base import ReauthRequired
     from invoices import mail_source
 
-    monkeypatch.setenv("AGENT_GMAIL_FAKE_DIR", "")
+    monkeypatch.setenv("INBOX0_GMAIL_FAKE_DIR", "")
 
     def boom(db, account):
         raise ReauthRequired("revoked")
@@ -182,7 +182,7 @@ def test_mail_source_for_real_mailbox_reauth_is_needs_reconnect(monkeypatch):
 def test_mail_source_for_picks_fake_when_dir_set(monkeypatch):
     from invoices import mail_source
 
-    monkeypatch.setenv("AGENT_GMAIL_FAKE_DIR", str(FIXTURES))
+    monkeypatch.setenv("INBOX0_GMAIL_FAKE_DIR", str(FIXTURES))
 
     class Account:
         google_email = "tools@acme.test"

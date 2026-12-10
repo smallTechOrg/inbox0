@@ -29,7 +29,7 @@ export interface Me {
   picture_url: string | null
   /** Status of the PRIMARY mailbox (spec/api.md Phase 4). */
   gmail_status: GmailStatus
-  /** Zer0 identity — null in legacy Google sign-in mode. */
+  /** Zer0 identity — null for a session made before Zer0 sign-in. */
   zer0: Zer0Identity | null
   /** Connected mailboxes; null when the backend predates Phase 4 (no field). */
   mailboxes: Mailbox[] | null

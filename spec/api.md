@@ -10,8 +10,7 @@ traceback). All routes are per-session-user scoped.
 
 | Method Path | Does |
 |---|---|
-| `GET /auth/google/login` | Redirect to Google consent (openid + gmail.modify scopes). |
-| `GET /auth/google/callback` | Exchange code, upsert user + gmail_account, set session cookie, redirect to `/`. |
+| `GET /health` | Public (agent standard § Health): `{"status":"ok","version":"<short sha>"}`; 503 `{"status":"error"}` when the database is down. `version` = `INBOX0_VERSION` (`dev` when unset). |
 | `POST /api/auth/logout` | Clear session. |
 | `GET /api/me` | User + gmail connection status (`connected`/`needs_reconnect`/`none`). |
 | `POST /api/gmail/disconnect` | Delete token row. |
@@ -49,9 +48,9 @@ traceback). All routes are per-session-user scoped.
 
 | Method Path | Does |
 |---|---|
-| `GET /auth/zer0/login` | Redirect to Zer0's `authorization_endpoint` (state, nonce, PKCE S256, `scope=openid email profile`, `tenant` when `AGENT_ZER0_TENANT` is set). 404 `zer0_disabled` when `AGENT_ZER0_ISSUER` is unset. |
+| `GET /auth/zer0/login` | Redirect to Zer0's `authorization_endpoint` (state, nonce, PKCE S256, `scope=openid email profile`, `tenant` when `INBOX0_ZER0_TENANT` is set). 404 `zer0_disabled` when `INBOX0_ZER0_ISSUER` is unset. |
 | `GET /auth/zer0/callback` | Verify state, exchange code (client_secret_basic), verify ID token, upsert user, set session, redirect `/`. Errors → a page (400/502), never a traceback. |
-| `GET /auth/google/login`, `/auth/google/callback` | Unchanged when Zer0 is off; with Zer0 on only if `AGENT_LEGACY_LOGIN=true` (else 404). |
+| `GET /auth/google/login`, `/auth/google/callback` | Removed (SMA-176): sign-in is only through Zer0; both answer 404. |
 | `GET /api/me` | Adds `zer0: {tenant, sub, roles}` (null in legacy mode) and `mailboxes` (as below); `gmail` status = the primary mailbox. |
 | `GET /api/mailboxes` | `[{id, address, purpose, status, connected_at, last_used_at}]` |
 | `GET /api/mailboxes/connect?purpose=invoices\|primary&login_hint=` | Redirect to Google consent (per-mailbox; scopes per multi-mailbox.md). |

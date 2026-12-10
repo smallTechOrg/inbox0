@@ -33,7 +33,7 @@ AUTH_URI = "https://accounts.google.com/o/oauth2/auth"
 TOKEN_URI = "https://oauth2.googleapis.com/token"
 REVOKE_URI = "https://oauth2.googleapis.com/revoke"
 USERINFO_URI = "https://www.googleapis.com/oauth2/v2/userinfo"
-DEFAULT_REDIRECT_URI = "http://localhost:8001/auth/google/callback"
+DEFAULT_REDIRECT_URI = "http://localhost:3000/api/mailboxes/oauth/callback"
 
 
 class OAuthConfigError(RuntimeError):
@@ -87,24 +87,26 @@ def _setting(name: str, env: str, default: str = "") -> str:
         value = getattr(get_settings(), name, "") or ""
     except Exception:  # pragma: no cover - settings unavailable
         value = ""
-    return value or os.environ.get(env, "") or default
+    if not value:
+        from config.settings import env_setting
+
+        value = env_setting(env.removeprefix("INBOX0_"))
+    return value or default
 
 
 def google_oauth_config(scopes: Sequence[str] | None = None) -> GoogleOAuthConfig:
-    """Build the OAuth config from ``AGENT_GOOGLE_CLIENT_ID/SECRET/REDIRECT_URI``.
+    """Build the OAuth config from ``INBOX0_GOOGLE_CLIENT_ID/SECRET`` (Gmail token refresh).
 
-    ``scopes`` defaults to :data:`GOOGLE_SCOPES` — the single sign-in + gmail.modify
-    consent. There is no separate sign-in-only flow.
+    ``scopes`` defaults to :data:`GOOGLE_SCOPES` (the scopes of grants made before per-mailbox consent).
     """
-    client_id = _setting("google_client_id", "AGENT_GOOGLE_CLIENT_ID")
-    client_secret = _setting("google_client_secret", "AGENT_GOOGLE_CLIENT_SECRET")
-    redirect_uri = _setting(
-        "google_redirect_uri", "AGENT_GOOGLE_REDIRECT_URI", DEFAULT_REDIRECT_URI
-    )
+    client_id = _setting("google_client_id", "INBOX0_GOOGLE_CLIENT_ID")
+    client_secret = _setting("google_client_secret", "INBOX0_GOOGLE_CLIENT_SECRET")
+    # No sign-in flow uses this config (sign-in is Zer0's); it serves token refresh, whose redirect URI is unused.
+    redirect_uri = _setting("mailbox_redirect_uri", "INBOX0_GOOGLE_MAILBOX_REDIRECT_URI", DEFAULT_REDIRECT_URI)
     if not client_id:
-        raise OAuthConfigError("AGENT_GOOGLE_CLIENT_ID is not set — add it to .env")
+        raise OAuthConfigError("INBOX0_GOOGLE_CLIENT_ID is not set — add it to .env")
     if not client_secret:
-        raise OAuthConfigError("AGENT_GOOGLE_CLIENT_SECRET is not set — add it to .env")
+        raise OAuthConfigError("INBOX0_GOOGLE_CLIENT_SECRET is not set — add it to .env")
     return GoogleOAuthConfig(
         client_id=client_id,
         client_secret=client_secret,
@@ -335,7 +337,7 @@ def grant_serves(purpose: str, granted: Sequence[str]) -> bool:
 
 
 def gmail_read_only() -> bool:
-    """True when inbox0 runs in read-only mode (setting ``AGENT_GMAIL_READ_ONLY``)."""
+    """True when inbox0 runs in read-only mode (setting ``INBOX0_GMAIL_READ_ONLY``)."""
     from config.settings import get_settings
 
     return bool(get_settings().gmail_read_only)
@@ -432,16 +434,16 @@ class MailboxOAuthClient:
 
     @classmethod
     def from_settings(cls, http=None) -> "MailboxOAuthClient":
-        """Build from ``AGENT_GOOGLE_CLIENT_ID/SECRET`` + ``mailbox_redirect_uri``."""
+        """Build from ``INBOX0_GOOGLE_CLIENT_ID/SECRET`` + ``mailbox_redirect_uri``."""
         from config.settings import get_settings
 
         settings = get_settings()
         client_id = (settings.google_client_id or "").strip()
         client_secret = (settings.google_client_secret or "").strip()
         if not client_id:
-            raise OAuthConfigError("AGENT_GOOGLE_CLIENT_ID is not set — add it to .env")
+            raise OAuthConfigError("INBOX0_GOOGLE_CLIENT_ID is not set — add it to .env")
         if not client_secret:
-            raise OAuthConfigError("AGENT_GOOGLE_CLIENT_SECRET is not set — add it to .env")
+            raise OAuthConfigError("INBOX0_GOOGLE_CLIENT_SECRET is not set — add it to .env")
         return cls(
             client_id=client_id,
             client_secret=client_secret,

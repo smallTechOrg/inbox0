@@ -45,5 +45,5 @@ class Router0Provider(OpenAICompatProvider):
             timeout_s=timeout_s,
             max_retries=max_retries,
             client=client,
-            api_key_env_var="AGENT_LLM_API_KEY",
+            api_key_env_var="INBOX0_LLM_API_KEY",
         )

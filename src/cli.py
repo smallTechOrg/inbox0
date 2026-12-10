@@ -1,10 +1,10 @@
 """Operator CLI: ``uv run python -m src.cli <command>``.
 
-Commands (tests/gates only — both refuse unless ``AGENT_GMAIL_FAKE_DIR`` is set):
+Commands (tests/gates only — both refuse unless ``INBOX0_GMAIL_FAKE_DIR`` is set):
 
 * ``seed-fake-mailboxes --tenant <slug> --sub <zer0 sub> --email <addr>`` —
   create/update the user (``zer0_tenant``, ``zer0_sub``, ``email``) and one
-  ``invoices`` mailbox per sub-directory of ``AGENT_GMAIL_FAKE_DIR``
+  ``invoices`` mailbox per sub-directory of ``INBOX0_GMAIL_FAKE_DIR``
   (placeholder token). Idempotent. Prints the user id.
 * ``mint-session --sub <sub> --tenant <t>`` (hidden helper for Playwright) —
   prints a signed session cookie value for that user.
@@ -35,10 +35,10 @@ def _fake_dir() -> str:
     root = (get_settings().gmail_fake_dir or "").strip()
     if not root:
         raise CliError(
-            "refused: AGENT_GMAIL_FAKE_DIR is not set — this command only works against the fake Gmail"
+            "refused: INBOX0_GMAIL_FAKE_DIR is not set — this command only works against the fake Gmail"
         )
     if not os.path.isdir(root):
-        raise CliError(f"AGENT_GMAIL_FAKE_DIR={root} is not a directory")
+        raise CliError(f"INBOX0_GMAIL_FAKE_DIR={root} is not a directory")
     return root
 
 

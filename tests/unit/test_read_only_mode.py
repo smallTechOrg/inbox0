@@ -1,4 +1,4 @@
-"""Read-only mode (AGENT_GMAIL_READ_ONLY): gmail.readonly for every mailbox, no Gmail writes."""
+"""Read-only mode (INBOX0_GMAIL_READ_ONLY): gmail.readonly for every mailbox, no Gmail writes."""
 
 from __future__ import annotations
 

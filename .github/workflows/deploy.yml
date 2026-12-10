@@ -33,7 +33,8 @@ env:
   DEPLOY_SERVICE_ACCOUNT: zer0-deployer@ai-agent-boilerplate0.iam.gserviceaccount.com
   SERVICE_URL: https://inbox0.smalltech.in
   # Non-secret Google OAuth client id (repository/environment variable); the secret is inbox0-google-client-secret.
-  AGENT_GOOGLE_CLIENT_ID: ${{ vars.AGENT_GOOGLE_CLIENT_ID }}
+  # (The pre-standard variable name AGENT_GOOGLE_CLIENT_ID is read as a fallback for one release.)
+  INBOX0_GOOGLE_CLIENT_ID: ${{ vars.INBOX0_GOOGLE_CLIENT_ID || vars.AGENT_GOOGLE_CLIENT_ID }}
 
 jobs:
   deploy:
@@ -74,10 +75,11 @@ jobs:
         if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
         run: |
           for i in 1 2 3 4 5 6; do
-            if curl -fsS -m 60 "$SERVICE_URL/api/health"; then echo; break; fi
+            if curl -fsS -m 60 "$SERVICE_URL/health"; then echo; break; fi
             echo "not healthy yet (attempt $i)"; sleep 10
             if [ "$i" = 6 ]; then echo "health check failed"; exit 1; fi
           done
+          curl -fsS -m 60 "$SERVICE_URL/api/health" >/dev/null
           bash scripts/smoke-hosted.sh "$SERVICE_URL"
           gcloud run services describe inbox0 --region us-central1 --project ai-agent-boilerplate0 \
             --format='value(status.latestReadyRevisionName)' | sed 's/^/serving revision: /'

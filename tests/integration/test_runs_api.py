@@ -26,7 +26,7 @@ THREADS = [
 
 @pytest.fixture
 def alice(db_session, monkeypatch):
-    monkeypatch.setenv("AGENT_GMAIL_WRITE_DISABLED", "1")
+    monkeypatch.setenv("INBOX0_GMAIL_WRITE_DISABLED", "1")
     user, categories = seed_user(db_session, user_id=ALICE, email="alice@example.com")
     categories["Newsletters"].gmail_label_id = "test-label-newsletters"
     categories["Finance"].gmail_label_id = "test-label-finance"

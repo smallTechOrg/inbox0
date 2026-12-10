@@ -11,8 +11,10 @@
 # `infra` slice); this script only builds + deploys. Secret VALUES are set by hand in Secret Manager and never read or
 # printed here: the service mounts them with --set-secrets (names only are printed). A secret is mounted when it has
 # an enabled version; the three required ones must, the rest are optional-if-they-exist.
-# Plain settings go into a private temporary env file (never printed); AGENT_GOOGLE_CLIENT_ID comes from this
-# process's environment (GitHub Actions: repository/environment variable).
+# Plain settings go into a private temporary env file (never printed); INBOX0_GOOGLE_CLIENT_ID comes from this
+# process's environment (GitHub Actions: repository/environment variable). Every optional setting is read as
+# INBOX0_<NAME>, falling back to the pre-standard AGENT_<NAME> for one release. INBOX0_VERSION = the short SHA of the
+# commit being deployed (GET /health shows it).
 # Scaling: max-instances=1 is REQUIRED, not a cost knob — the Zer0 sign-in and mailbox-connect pending state and the
 # triage run/event bus live in process memory (single instance; see README "Deploy").
 set -euo pipefail
@@ -30,6 +32,7 @@ ZER0_CLIENT_ID="${ZER0_CLIENT_ID:-inbox0}"
 LLM_BASE_URL="${LLM_BASE_URL:-https://api.router0.smalltech.in/v1}"
 
 ZER0_REDIRECT_URI="$PUBLIC_URL/auth/zer0/callback"
+VERSION="${INBOX0_VERSION:-$(git rev-parse --short HEAD 2>/dev/null || echo dev)}"
 MAILBOX_REDIRECT_URI="$PUBLIC_URL/api/mailboxes/oauth/callback"
 
 cd "$(dirname "$0")/.."
@@ -58,31 +61,35 @@ note() { echo "# $*"; }
 
 # env var <- Secret Manager secret (contract: p15 "inbox0 env <- secret")
 SECRET_PAIRS=(
-  "AGENT_DB_PASSWORD=inbox0-db-password"
-  "AGENT_SECRET_KEY=inbox0-secret-key"
-  "AGENT_LLM_API_KEY=inbox0-llm-api-key"
-  "AGENT_ZER0_CLIENT_SECRET=inbox0-zer0-client-secret"
-  "AGENT_GOOGLE_CLIENT_SECRET=inbox0-google-client-secret"
-  "AGENT_MCP_TOKEN_ZER0=inbox0-mcp-token-zer0"
-  "AGENT_MCP_TOKEN_ACCOUNT0=inbox0-mcp-token-account0"
+  "INBOX0_DB_PASSWORD=inbox0-db-password"
+  "INBOX0_SECRET_KEY=inbox0-secret-key"
+  "INBOX0_LLM_API_KEY=inbox0-llm-api-key"
+  "INBOX0_ZER0_CLIENT_SECRET=inbox0-zer0-client-secret"
+  "INBOX0_GOOGLE_CLIENT_SECRET=inbox0-google-client-secret"
+  "INBOX0_MCP_TOKEN_ZER0=inbox0-mcp-token-zer0"
+  "INBOX0_MCP_TOKEN_ACCOUNT0=inbox0-mcp-token-account0"
 )
 REQUIRED_SECRETS=(inbox0-db-password inbox0-secret-key inbox0-llm-api-key)
 
-# Plain (non-secret) hosted settings. AGENT_DATABASE_URL is deliberately NOT set: the app composes
-# postgresql+psycopg://AGENT_DB_USER:<AGENT_DB_PASSWORD>@AGENT_DB_HOST:AGENT_DB_PORT/AGENT_DB_NAME?sslmode=require.
+# Plain (non-secret) hosted settings. INBOX0_DATABASE_URL is deliberately NOT set: the app composes
+# postgresql+psycopg://INBOX0_DB_USER:<INBOX0_DB_PASSWORD>@INBOX0_DB_HOST:INBOX0_DB_PORT/INBOX0_DB_NAME?sslmode=require.
 FIXED_ENV=(
-  "AGENT_DB_HOST=$DB_HOST" "AGENT_DB_PORT=5432" "AGENT_DB_NAME=$DB_NAME" "AGENT_DB_USER=$DB_USER"
-  "AGENT_DB_SSLMODE=require"
-  "AGENT_PUBLIC_URL=$PUBLIC_URL"
-  "AGENT_ZER0_ISSUER=$ZER0_ISSUER" "AGENT_ZER0_CLIENT_ID=$ZER0_CLIENT_ID"
-  "AGENT_GMAIL_READ_ONLY=true"
-  "AGENT_GOOGLE_MAILBOX_REDIRECT_URI=$MAILBOX_REDIRECT_URI"
-  "AGENT_GOOGLE_REDIRECT_URI=$PUBLIC_URL/auth/google/callback"
-  "AGENT_LLM_BASE_URL=$LLM_BASE_URL"
-  "AGENT_LOG_LEVEL=INFO"
+  "INBOX0_DB_HOST=$DB_HOST" "INBOX0_DB_PORT=5432" "INBOX0_DB_NAME=$DB_NAME" "INBOX0_DB_USER=$DB_USER"
+  "INBOX0_DB_SSLMODE=require"
+  "INBOX0_PUBLIC_URL=$PUBLIC_URL"
+  "INBOX0_ZER0_ISSUER=$ZER0_ISSUER" "INBOX0_ZER0_CLIENT_ID=$ZER0_CLIENT_ID"
+  "INBOX0_GMAIL_READ_ONLY=true"
+  "INBOX0_GOOGLE_MAILBOX_REDIRECT_URI=$MAILBOX_REDIRECT_URI"
+  "INBOX0_LLM_BASE_URL=$LLM_BASE_URL"
+  "INBOX0_LOG_LEVEL=INFO"
+  "INBOX0_VERSION=$VERSION"
 )
 # Taken from this process's environment when set (GitHub variables); never secrets.
-OPTIONAL_ENV=(AGENT_GOOGLE_CLIENT_ID AGENT_LLM_MODEL AGENT_ZER0_TENANT AGENT_ZER0_TENANTS AGENT_LEGACY_LOGIN)
+# Each is also read from the legacy AGENT_<NAME> when the INBOX0_ name is unset (one release).
+OPTIONAL_ENV=(INBOX0_GOOGLE_CLIENT_ID INBOX0_LLM_MODEL INBOX0_ZER0_TENANT INBOX0_ZER0_TENANTS)
+if [ -z "${INBOX0_GOOGLE_CLIENT_ID:-}" ] && [ -n "${AGENT_GOOGLE_CLIENT_ID:-}" ]; then
+  INBOX0_GOOGLE_CLIENT_ID="$AGENT_GOOGLE_CLIENT_ID"; export INBOX0_GOOGLE_CLIENT_ID
+fi
 
 # A secret is usable when it has an enabled version (metadata only; values are never read).
 secret_ready() {
@@ -120,8 +127,10 @@ import json, os, sys
 out, pairs = sys.argv[1], sys.argv[2:]
 env = dict(p.split("=", 1) for p in pairs)
 for k in os.environ.get("OPTIONAL_NAMES", "").split():
-    if os.environ.get(k, ""):
-        env[k] = os.environ[k]
+    legacy = "AGENT_" + k.removeprefix("INBOX0_")
+    value = os.environ.get(k, "") or os.environ.get(legacy, "")
+    if value:
+        env[k] = value
 json.dump(env, open(out, "w"))
 PY
 }
@@ -136,14 +145,15 @@ step_deploy() {
       echo "ERROR: $f must exclude .env, .env.* and *.db; refusing to continue" >&2; exit 1
     fi
   done
+  note "version: INBOX0_VERSION=$VERSION"
   note "env vars (names only): fixed ${FIXED_ENV[*]%%=*}; optional-from-env ${OPTIONAL_ENV[*]}"
-  if [ -z "${AGENT_GOOGLE_CLIENT_ID:-}" ]; then
+  if [ -z "${INBOX0_GOOGLE_CLIENT_ID:-}" ]; then
     # Without it every Gmail token refresh fails (find_invoices, search_mail, read_mail, mailbox connect) —
-    # a deploy that drops it breaks production silently (2026-12-09). CI: set repo variable AGENT_GOOGLE_CLIENT_ID.
+    # a deploy that drops it breaks production silently (2026-12-09). CI: set repo variable INBOX0_GOOGLE_CLIENT_ID.
     if [ "$APPLY" -eq 1 ]; then
-      echo "ERROR: AGENT_GOOGLE_CLIENT_ID is not set; refusing to deploy (it would break every Gmail call)" >&2; exit 1
+      echo "ERROR: INBOX0_GOOGLE_CLIENT_ID is not set; refusing to deploy (it would break every Gmail call)" >&2; exit 1
     fi
-    note "warning: AGENT_GOOGLE_CLIENT_ID is not set in this environment: an --apply deploy would be refused"
+    note "warning: INBOX0_GOOGLE_CLIENT_ID is not set in this environment: an --apply deploy would be refused"
   fi
   local names=() p
   for p in "${SECRET_PAIRS[@]}"; do names+=("${p#*=}"); done
@@ -186,6 +196,5 @@ for s in "${STEPS[@]}"; do
 done
 note "register these redirect URIs:"
 note "  Zer0 OIDC client '$ZER0_CLIENT_ID' (production Zer0 $ZER0_ISSUER): $ZER0_REDIRECT_URI"
-note "  Google OAuth web client (AGENT_GOOGLE_CLIENT_ID), mailbox connect: $MAILBOX_REDIRECT_URI"
-note "  (break-glass legacy Google sign-in only, AGENT_LEGACY_LOGIN=true: $PUBLIC_URL/auth/google/callback)"
+note "  Google OAuth web client (INBOX0_GOOGLE_CLIENT_ID), mailbox connect: $MAILBOX_REDIRECT_URI"
 note "done"

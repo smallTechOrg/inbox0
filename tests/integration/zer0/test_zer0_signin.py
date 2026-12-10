@@ -19,14 +19,13 @@ FAILED = "Sign-in failed — try again"
 
 @pytest.fixture(autouse=True)
 def _env(monkeypatch):
-    monkeypatch.setenv("AGENT_SECRET_KEY", "zer0-integration-test-secret")
-    monkeypatch.setenv("AGENT_PUBLIC_URL", "http://localhost:3000")
-    monkeypatch.setenv("AGENT_GOOGLE_CLIENT_ID", "test-google-client.apps.googleusercontent.com")
-    monkeypatch.setenv("AGENT_GOOGLE_CLIENT_SECRET", "test-google-secret")
+    monkeypatch.setenv("INBOX0_SECRET_KEY", "zer0-integration-test-secret")
+    monkeypatch.setenv("INBOX0_PUBLIC_URL", "http://localhost:3000")
+    monkeypatch.setenv("INBOX0_GOOGLE_CLIENT_ID", "test-google-client.apps.googleusercontent.com")
+    monkeypatch.setenv("INBOX0_GOOGLE_CLIENT_SECRET", "test-google-secret")
     # Set (not delete): an unset var would fall through to a developer's .env.
-    monkeypatch.setenv("AGENT_ZER0_ISSUER", "")
-    monkeypatch.setenv("AGENT_ZER0_TENANT", "")
-    monkeypatch.setenv("AGENT_LEGACY_LOGIN", "false")
+    monkeypatch.setenv("INBOX0_ZER0_ISSUER", "")
+    monkeypatch.setenv("INBOX0_ZER0_TENANT", "")
     from config.settings import reset_settings
 
     reset_settings()
@@ -92,7 +91,7 @@ def test_login_redirects_to_zer0_with_state_nonce_pkce(client, fake_zer0):
 
 
 def test_login_passes_tenant_when_configured(client, fake_zer0, monkeypatch):
-    configure_env(monkeypatch, fake_zer0, AGENT_ZER0_TENANT="smalltech")
+    configure_env(monkeypatch, fake_zer0, INBOX0_ZER0_TENANT="smalltech")
     assert query(start(client))["tenant"] == "smalltech"
 
 
@@ -259,25 +258,17 @@ def test_email_already_linked_to_another_zer0_account_is_refused(client, fake_ze
 
 
 # ---------------------------------------------------------------------------- rollout switch
-def test_zer0_off_login_is_404_and_google_login_works(api_client):
+def test_zer0_off_login_is_404_and_google_login_is_gone(api_client):
     r = api_client.get("/auth/zer0/login", follow_redirects=False)
     assert r.status_code == 404
     assert r.json()["error"]["code"] == "zer0_disabled"
     assert api_client.get("/auth/zer0/callback?code=x&state=y", follow_redirects=False).status_code == 404
-    g = api_client.get("/auth/google/login", follow_redirects=False)
-    assert g.status_code == 302 and "accounts.google.com" in g.headers["location"]
+    assert api_client.get("/auth/google/login", follow_redirects=False).status_code == 404
 
 
-def test_zer0_on_legacy_off_google_login_is_404(client):
+def test_zer0_on_google_login_is_404(client):
     assert client.get("/auth/google/login", follow_redirects=False).status_code == 404
     assert client.get("/auth/google/callback?code=x&state=y", follow_redirects=False).status_code == 404
-
-
-def test_zer0_on_legacy_on_keeps_google_login(client, fake_zer0, monkeypatch):
-    configure_env(monkeypatch, fake_zer0, AGENT_LEGACY_LOGIN="true")
-    g = client.get("/auth/google/login", follow_redirects=False)
-    assert g.status_code == 302 and "accounts.google.com" in g.headers["location"]
-    assert start(client).startswith(fake_zer0.issuer)
 
 
 # ---------------------------------------------------------------------------- /api/me for legacy sessions

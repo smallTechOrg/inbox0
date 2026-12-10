@@ -191,8 +191,9 @@ def test_list_mailboxes_shape(client, mcp_env):
     assert data["url"] == "http://localhost:3000/#mailboxes"
     assert "message" not in data
     for mb in data["mailboxes"]:
-        assert set(mb) == {"address", "purpose", "status", "connected_at", "last_used_at"}
+        assert set(mb) == {"address", "purpose", "status", "connected_at", "last_used_at", "url"}
         assert mb["purpose"] == "invoices" and mb["status"] == "connected" and mb["connected_at"]
+    assert data["total"] == len(data["mailboxes"]) and data["truncated"] is False
 
 
 def test_list_mailboxes_reports_last_used_after_a_find(client, mcp_env):
@@ -245,7 +246,13 @@ def test_known_person_without_mailboxes_gets_the_message(client, mcp_env, db_ses
 @pytest.mark.parametrize(
     "name, args, reason",
     [
-        ("find_invoices", {}, "month is required"),
+        ("find_invoices", {}, "from and to are required"),
+        ("find_invoices", {"from": "2026-11-01"}, "both from and to"),
+        ("find_invoices", {"from": "2026-11-01", "to": "2026-10-01"}, "to must be after from"),
+        ("find_invoices", {"from": "2026-01-01", "to": "2026-12-01"}, "at most 92 days"),
+        ("find_invoices", {"from": "Nov 1", "to": "2026-12-01"}, "ISO 8601"),
+        ("find_invoices", {"month": "2026-11", "limit": 51}, "limit must be"),
+        ("list_mailboxes", {"limit": 0}, "limit must be"),
         ("find_invoices", {"month": "2026/11"}, "YYYY-MM"),
         ("find_invoices", {"month": "2026-11", "days_before": "5"}, "whole number"),
         ("find_invoices", {"month": "2026-11", "days_after": 99}, None),
@@ -311,3 +318,29 @@ def test_one_log_line_per_call_without_token_or_bytes(client, mcp_env, monkeypat
     blob = repr(recorder.events)
     for secret in (ACCOUNT0_TOKEN, ZER0_TOKEN, identity, doc["data_base64"][:40]):
         assert secret not in blob
+
+
+# ---------------------------------------------------------------------------- agent standard § MCP
+def test_find_invoices_from_to_matches_the_month_window_and_pages_by_limit(client, mcp_env):
+    by_month = ok(call(client, "find_invoices", {**MONTH, "limit": 50}, identity=plain(mcp_env)))
+    # month 2026-11 with the default 5/15 days = [2026-10-27, 2026-12-16) in Asia/Kolkata
+    window = {"from": "2026-10-27", "to": "2026-12-16"}
+    first = ok(call(client, "find_invoices", {**window, "limit": 2}, identity=plain(mcp_env)))
+    assert first["window"] == by_month["window"] and first["month"] == "2026-10"
+    assert len(first["candidates"]) == 2
+    assert first["total"] == by_month["total"] == len(by_month["candidates"]) > 2
+    assert first["truncated"] is True and first["next_page_token"]
+    seen = [(c["mailbox"], c["message_id"]) for c in first["candidates"]]
+    token = first["next_page_token"]
+    while token:
+        page = ok(call(client, "find_invoices", {**window, "limit": 2, "page_token": token}, identity=plain(mcp_env)))
+        seen += [(c["mailbox"], c["message_id"]) for c in page["candidates"]]
+        token = page["next_page_token"]
+        assert page["truncated"] is bool(token)
+    assert sorted(seen) == sorted((c["mailbox"], c["message_id"]) for c in by_month["candidates"])
+    assert all(c["url"].startswith("https://mail.google.com/") for c in by_month["candidates"])
+
+
+def test_find_invoices_default_limit_is_20(client, mcp_env):
+    data = ok(call(client, "find_invoices", MONTH, identity=plain(mcp_env)))
+    assert len(data["candidates"]) == min(20, data["total"])

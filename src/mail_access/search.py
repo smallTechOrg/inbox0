@@ -30,11 +30,15 @@ if TYPE_CHECKING:  # pragma: no cover
 
     from db.models import GmailAccount
 
-__all__ = ["search_mail", "MAX_QUERY_CHARS", "DEFAULT_MAX_RESULTS", "MAX_RESULTS"]
+__all__ = ["search_mail", "MAX_QUERY_CHARS", "DEFAULT_MAX_RESULTS", "MAX_RESULTS", "DEFAULT_LIMIT", "MAX_LIMIT"]
 
 MAX_QUERY_CHARS = 500
+#: Legacy per-mailbox ``max_results`` (still accepted when ``limit`` is not given).
 DEFAULT_MAX_RESULTS = 10
 MAX_RESULTS = 25
+#: Agent standard § MCP: ``limit`` (messages per page, over all mailboxes) default 20, maximum 50.
+DEFAULT_LIMIT = 20
+MAX_LIMIT = 50
 
 
 # ---------------------------------------------------------------------------- per-mailbox searchers
@@ -47,20 +51,25 @@ class _GmailSearcher:
         self._meta = GmailMailSource(service, address, sleep=sleep)
         self.address = address
 
-    def page(self, query: str, max_results: int, token: str | None) -> tuple[list[str], str | None]:
+    def page(self, query: str, max_results: int, token: str | None) -> tuple[list[str], str | None, int]:
+        """``(ids, next_token, estimated_total)`` — Gmail's ``resultSizeEstimate`` is an estimate."""
         kwargs: dict[str, Any] = {"userId": "me", "q": query, "includeSpamTrash": False, "maxResults": max_results}
         if token:
             kwargs["pageToken"] = token
         page = execute_with_backoff(self._service.users().messages().list(**kwargs), sleep=self._sleep) or {}
         ids = [m["id"] for m in page.get("messages") or [] if m.get("id")]
-        return ids, page.get("nextPageToken") or None
+        try:
+            estimate = int(page.get("resultSizeEstimate") or 0)
+        except (TypeError, ValueError):
+            estimate = 0
+        return ids, page.get("nextPageToken") or None, max(estimate, len(ids))
 
     def metadata(self, message_id: str) -> MessageMeta:
         return self._meta.get_metadata(message_id)
 
 
 class _FakeSearcher:
-    """``AGENT_GMAIL_FAKE_DIR`` mailbox: :mod:`mail_access.fake_query`, newest first, offset paging."""
+    """``INBOX0_GMAIL_FAKE_DIR`` mailbox: :mod:`mail_access.fake_query`, newest first, offset paging."""
 
     def __init__(self, adapter) -> None:
         from invoices.mail_source import FakeMailSource
@@ -69,7 +78,7 @@ class _FakeSearcher:
         self._source = FakeMailSource(adapter)
         self.address = adapter.mailbox
 
-    def page(self, query: str, max_results: int, token: str | None) -> tuple[list[str], str | None]:
+    def page(self, query: str, max_results: int, token: str | None) -> tuple[list[str], str | None, int]:
         from mail_access.fake_query import matches
 
         if not self._adapter.exists():
@@ -84,7 +93,7 @@ class _FakeSearcher:
         start = int(token) if token and token.isdigit() else 0
         chunk = hits[start : start + max_results]
         nxt = start + max_results
-        return [m.message_id for m in chunk], (str(nxt) if nxt < len(hits) else None)
+        return [m.message_id for m in chunk], (str(nxt) if nxt < len(hits) else None), len(hits)
 
     def metadata(self, message_id: str) -> MessageMeta:
         return self._source.get_metadata(message_id)
@@ -136,6 +145,8 @@ def _iso(meta: MessageMeta) -> str | None:
 
 
 def _message_dict(address: str, meta: MessageMeta) -> dict[str, Any]:
+    from invoices.finder import email_link
+
     return {
         "mailbox": address,
         "message_id": meta.message_id,
@@ -147,6 +158,8 @@ def _message_dict(address: str, meta: MessageMeta) -> dict[str, Any]:
         "snippet": meta.snippet,
         "labels": list(meta.labels),
         "attachments": [{"filename": a.filename, "mime": a.mime, "size": a.size} for a in meta.attachments],
+        # agent standard § MCP: ``url`` — the email itself (inbox0 has no page per email).
+        "url": email_link(address, meta.thread_id or meta.message_id),
     }
 
 
@@ -158,6 +171,10 @@ def search_mail(
     mailboxes: Any = None,
     max_results: Any = None,
     page_token: Any = None,
+    limit: Any = None,
+    date_from: Any = None,
+    date_to: Any = None,
+    timezone: Any = "Asia/Kolkata",  # noqa: A002 — the MCP argument name
     caller: str,
     act_sub: str | None,
 ) -> dict[str, Any]:
@@ -180,10 +197,27 @@ def search_mail(
         refuse("query is required (Gmail search syntax, e.g. from:billing@aws.com after:2026/11/01)")
     if len(q) > MAX_QUERY_CHARS:
         refuse(f"query is longer than {MAX_QUERY_CHARS} characters")
-    if max_results is None:
-        max_results = DEFAULT_MAX_RESULTS
-    if isinstance(max_results, bool) or not isinstance(max_results, int) or not 1 <= max_results <= MAX_RESULTS:
+    if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= MAX_LIMIT):
+        refuse(f"limit must be a whole number from 1 to {MAX_LIMIT}")
+    if max_results is not None and (
+        isinstance(max_results, bool) or not isinstance(max_results, int) or not 1 <= max_results <= MAX_RESULTS
+    ):
         refuse(f"max_results must be a whole number from 1 to {MAX_RESULTS}")
+    if limit is None and max_results is None:
+        limit = DEFAULT_LIMIT
+    if date_from is not None or date_to is not None:
+        from invoices.search_query import WindowError, parse_bound
+
+        try:
+            bounds = []
+            if date_from is not None:
+                bounds.append(f"after:{int(parse_bound('from', date_from, timezone or 'Asia/Kolkata').timestamp())}")
+            if date_to is not None:
+                bounds.append(f"before:{int(parse_bound('to', date_to, timezone or 'Asia/Kolkata').timestamp())}")
+        except WindowError as exc:
+            refuse(str(exc))
+        q = f"{q} {' '.join(bounds)}"
+        audit["query"] = q[:MAX_QUERY_CHARS]
     if mailboxes is not None and (
         not isinstance(mailboxes, list) or not all(isinstance(m, str) and m.strip() for m in mailboxes)
     ):
@@ -207,9 +241,12 @@ def search_mail(
         except MailAccessRefused as exc:
             refuse(exc.reason)
 
+    # ``limit`` is spread over the mailboxes so a page never drops a fetched message (each mailbox pages on).
+    per_mailbox = max(1, limit // max(1, len(accounts))) if limit is not None else max_results
     stats: list[dict[str, Any]] = []
     found: list[tuple[Any, dict[str, Any]]] = []
     next_state: dict[str, str | None] = {}
+    total = 0
     for account in accounts:
         address = account.google_email
         key = address.lower()
@@ -219,7 +256,7 @@ def search_mail(
         token = state.get(key) if state is not None else None
         try:
             searcher = _searcher_for(db, account)
-            ids, nxt = searcher.page(q, max_results, token)
+            ids, nxt, estimate = searcher.page(q, per_mailbox, token)
             metas = [searcher.metadata(mid) for mid in ids]
         except MailSourceError as exc:
             stats.append({"address": address, "searched": False, "results": 0, "error": exc.reason})
@@ -228,6 +265,7 @@ def search_mail(
             stats.append({"address": address, "searched": False, "results": 0, "error": ERROR_GMAIL})
             continue
         touch_mailbox_used(db, account.id)
+        total += estimate
         found.extend((m.date, _message_dict(address, m)) for m in metas)
         stats.append({"address": address, "searched": True, "results": len(metas), "error": None})
         if nxt:
@@ -237,9 +275,13 @@ def search_mail(
     messages = [d for _, d in found]
     record(db, outcome="ok", mailboxes=[s["address"] for s in stats if s["searched"]],
            result_count=len(messages), **audit)
+    next_token = _encode_token(q, next_state) if next_state else None
     return {
         "query": q,
         "mailboxes": stats,
         "messages": messages,
-        "next_page_token": _encode_token(q, next_state) if next_state else None,
+        "next_page_token": next_token,
+        # agent standard § MCP. Gmail only estimates its match count, so ``total`` is Gmail's estimate.
+        "total": max(total, len(messages)),
+        "truncated": next_token is not None,
     }

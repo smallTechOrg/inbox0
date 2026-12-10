@@ -15,7 +15,7 @@ Isolation: the suite-wide ``_isolated_db`` fixture (tests/conftest.py) binds
 every test to a throwaway tmp DB, which would make a live check meaningless. It
 is overridden in THIS module only, and the override refuses to run unless
 ``INBOX0_LIVE_FINDER=1``. Every other guard layer stays active, unchanged:
-``AGENT_TEST_ISOLATION=1`` (mutation choke point), the googleapiclient non-GET
+``INBOX0_TEST_ISOLATION=1`` (mutation choke point), the googleapiclient non-GET
 Gmail backstop, and the ``before_flush`` row guard — which still refuses any
 ORM write of a guarded row (users' mailboxes, categories, runs, decisions,
 mutations) to this non-tmp database. What the finder writes is the same as a
@@ -51,7 +51,7 @@ def _live_enabled() -> bool:
 def _isolated_db(monkeypatch):
     """Override of the suite's tmp-DB binding — honoured ONLY when INBOX0_LIVE_FINDER=1.
 
-    Binds nothing: the app resolves the real ``AGENT_DATABASE_URL`` from the
+    Binds nothing: the app resolves the real ``INBOX0_DATABASE_URL`` from the
     repo-root ``.env`` (cwd is pinned to the repo root so ``.env`` is found).
     """
     if not _live_enabled():  # defensive: the module-level skipif already covers this
@@ -105,9 +105,9 @@ def test_find_invoices_last_month_on_real_mailboxes():
 
     settings = get_settings()
     if (settings.gmail_fake_dir or "").strip():
-        pytest.fail("AGENT_GMAIL_FAKE_DIR is set — unset it; the live check must search the REAL mailboxes")
+        pytest.fail("INBOX0_GMAIL_FAKE_DIR is set — unset it; the live check must search the REAL mailboxes")
     if not settings.has_llm_key:
-        pytest.fail("AGENT_LLM_API_KEY (router0) is not set (env/.env) — the LLM tier cannot run")
+        pytest.fail("INBOX0_LLM_API_KEY (router0) is not set (env/.env) — the LLM tier cannot run")
 
     url = settings.database_url
     if url.startswith("sqlite") and ":memory:" not in url:

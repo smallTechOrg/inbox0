@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # inbox0 container entrypoint (Cloud Run, spec/architecture.md › Deployment).
 #
-#   1. alembic upgrade head            (Cloud SQL Postgres; AGENT_DB_* or AGENT_DATABASE_URL)
+#   1. alembic upgrade head            (Cloud SQL Postgres; INBOX0_DB_* or INBOX0_DATABASE_URL)
 #   2. FastAPI (uvicorn) on 127.0.0.1:$BACKEND_PORT (8001), proxy headers trusted
 #   3. wait until GET /api/health answers, THEN start the Next.js standalone server on 0.0.0.0:$PORT (8080),
 #      which proxies /api/**, /auth/**, /mcp to the backend (rewrites baked in at image build time)

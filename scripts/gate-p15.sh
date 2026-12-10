@@ -4,7 +4,7 @@
 #   ./scripts/gate-p15.sh                  (HOSTED_URL=https://inbox0.smalltech.in ./scripts/gate-p15.sh after deploy)
 #
 # 1. fresh local Postgres database inbox0_gate_<hex> (dropped at exit) → uv run alembic upgrade head
-# 2. uv run pytest tests/unit tests/integration -q on Postgres (AGENT_TEST_DATABASE_URL = the gate database's server;
+# 2. uv run pytest tests/unit tests/integration -q on Postgres (INBOX0_TEST_DATABASE_URL = the gate database's server;
 #    the suite creates + drops its own inbox0_test_<hex> databases; real router0 key from .env)
 # 3. boot the container's entrypoint (deploy/start.sh) locally on ALT ports — backend 127.0.0.1:8011, Next.js
 #    standalone (built in a temp COPY of frontend/, never touching frontend/.next) on :3011 — and check /api/health
@@ -72,20 +72,20 @@ for p in "$BACKEND_PORT" "$UI_PORT"; do
 done
 
 # Explicit env beats .env: nothing below may reach the developer's database or live mailboxes.
-unset AGENT_DATABASE_URL AGENT_GMAIL_FAKE_DIR DATABASE_URL
+unset INBOX0_DATABASE_URL INBOX0_GMAIL_FAKE_DIR DATABASE_URL
 
 # ---------------------------------------------------------------------------
 step "1/5 fresh Postgres database $GATE_DB → uv run alembic upgrade head"
 createdb -h "$PGHOST_" -p "$PGPORT_" -U "$PGUSER_" "$GATE_DB"
 DB_CREATED=1
-AGENT_DATABASE_URL="$GATE_URL" uv run alembic upgrade head
-rev="$(AGENT_DATABASE_URL="$GATE_URL" uv run alembic current 2>/dev/null | tail -1)"
+INBOX0_DATABASE_URL="$GATE_URL" uv run alembic upgrade head
+rev="$(INBOX0_DATABASE_URL="$GATE_URL" uv run alembic current 2>/dev/null | tail -1)"
 echo "alembic current: $rev"
 [[ "$rev" == *"0004_document_fetch_source (head)"* ]] || die "expected head 0004_document_fetch_source, got: $rev"
 
 # ---------------------------------------------------------------------------
-step "2/5 uv run pytest tests/unit tests/integration -q (Postgres via AGENT_TEST_DATABASE_URL)"
-AGENT_TEST_DATABASE_URL="$GATE_URL" uv run pytest tests/unit tests/integration -q -p no:cacheprovider
+step "2/5 uv run pytest tests/unit tests/integration -q (Postgres via INBOX0_TEST_DATABASE_URL)"
+INBOX0_TEST_DATABASE_URL="$GATE_URL" uv run pytest tests/unit tests/integration -q -p no:cacheprovider
 
 # ---------------------------------------------------------------------------
 step "3/5 boot deploy/start.sh on alt ports (backend :$BACKEND_PORT, UI :$UI_PORT) against $GATE_DB"
@@ -102,8 +102,8 @@ cp -R "$FE/.next/static" "$FE/.next/standalone/.next/static"
 echo "standalone server built: $FE/.next/standalone/server.js"
 
 set -m
-AGENT_DATABASE_URL="$GATE_URL" AGENT_PUBLIC_URL="http://localhost:$UI_PORT" AGENT_ZER0_ISSUER="" \
-AGENT_TEST_ISOLATION=1 AGENT_GMAIL_WRITE_DISABLED=1 \
+INBOX0_DATABASE_URL="$GATE_URL" INBOX0_PUBLIC_URL="http://localhost:$UI_PORT" INBOX0_ZER0_ISSUER="" \
+INBOX0_TEST_ISOLATION=1 INBOX0_GMAIL_WRITE_DISABLED=1 \
 APP_DIR="$ROOT" WEB_DIR="$FE/.next/standalone" BACKEND_PORT="$BACKEND_PORT" PORT="$UI_PORT" \
 PYTHON="$ROOT/.venv/bin/python" NODE="$(command -v node)" \
   bash deploy/start.sh >"$START_LOG" 2>&1 &

@@ -1,6 +1,6 @@
 """Throwaway Postgres databases for the suite (Phase 5 / cross-repo P15).
 
-``AGENT_TEST_DATABASE_URL`` names a Postgres server the suite may use (any database on
+``INBOX0_TEST_DATABASE_URL`` names a Postgres server the suite may use (any database on
 it — e.g. ``postgresql+psycopg://$USER@127.0.0.1:5432/postgres``, or the gate's freshly
 migrated ``inbox0_gate_<hex>``). The suite never writes to that database: it connects to
 it only to ``CREATE DATABASE inbox0_test_<hex>`` (fresh, registered with the isolation
@@ -22,12 +22,12 @@ from tests.isolation import (
     unregister_test_database,
 )
 
-TEST_DATABASE_URL_ENV = "AGENT_TEST_DATABASE_URL"
+TEST_DATABASE_URL_ENV = "INBOX0_TEST_DATABASE_URL"
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def server_url_from_env() -> str | None:
-    """The normalized ``AGENT_TEST_DATABASE_URL`` (psycopg driver), or None (SQLite mode)."""
+    """The normalized ``INBOX0_TEST_DATABASE_URL`` (psycopg driver), or None (SQLite mode)."""
     raw = os.environ.get(TEST_DATABASE_URL_ENV, "").strip()
     if not raw:
         return None
@@ -71,19 +71,19 @@ def drop_test_database(server_url: str, url: str) -> None:
 
 @contextmanager
 def database_url_env(url: str):
-    """Temporarily point ``AGENT_DATABASE_URL`` (and cached settings) at ``url``."""
+    """Temporarily point ``INBOX0_DATABASE_URL`` (and cached settings) at ``url``."""
     import config.settings as settings_module
 
-    old = os.environ.get("AGENT_DATABASE_URL")
-    os.environ["AGENT_DATABASE_URL"] = url
+    old = os.environ.get("INBOX0_DATABASE_URL")
+    os.environ["INBOX0_DATABASE_URL"] = url
     settings_module.reset_settings()
     try:
         yield
     finally:
         if old is None:
-            os.environ.pop("AGENT_DATABASE_URL", None)
+            os.environ.pop("INBOX0_DATABASE_URL", None)
         else:
-            os.environ["AGENT_DATABASE_URL"] = old
+            os.environ["INBOX0_DATABASE_URL"] = old
         settings_module.reset_settings()
 
 

@@ -27,7 +27,13 @@ from invoices.mail_source import (
     MessageMeta,
     mail_source_for,
 )
-from invoices.search_query import SearchQuery, WindowError, month_window, subject_matches_keywords
+from invoices.search_query import (
+    SearchQuery,
+    WindowError,
+    month_window,
+    range_window,
+    subject_matches_keywords,
+)
 
 if TYPE_CHECKING:  # pragma: no cover
     from sqlalchemy.orm import Session
@@ -127,10 +133,12 @@ def _candidate_out(row) -> dict:
         "attachments": list(row.attachments_json or []),
         "body_candidate": bool(row.body_candidate),
         "email_link": email_link(row.mailbox, row.thread_id),
+        # agent standard § MCP: every item carries ``url`` (the email itself; inbox0 has no page per email).
+        "url": email_link(row.mailbox, row.thread_id),
     }
 
 
-def _page(db: "Session", run, offset: int) -> dict:
+def _page(db: "Session", run, offset: int, limit: int = PAGE_SIZE) -> dict:
     from db.models import InvoiceCandidate
 
     rows = (
@@ -142,11 +150,12 @@ def _page(db: "Session", run, offset: int) -> dict:
             InvoiceCandidate.message_id,
         )
         .offset(offset)
-        .limit(PAGE_SIZE)
+        .limit(limit)
         .all()
     )
     end = offset + len(rows)
-    next_token = _encode_token(run.id, end) if end < int(run.candidates or 0) else None
+    total = int(run.candidates or 0)
+    next_token = _encode_token(run.id, end) if end < total else None
     return {
         "find_id": run.id,
         "month": run.month,
@@ -154,6 +163,9 @@ def _page(db: "Session", run, offset: int) -> dict:
         "mailboxes": list(run.mailboxes_json or []),
         "candidates": [_candidate_out(r) for r in rows],
         "next_page_token": next_token,
+        # agent standard § MCP: all matches, and whether more matched than this page returned.
+        "total": total,
+        "truncated": next_token is not None,
         "url": _dashboard_url(),
     }
 
@@ -163,13 +175,18 @@ def _page(db: "Session", run, offset: int) -> dict:
 # ---------------------------------------------------------------------------
 
 
-def _validate(month, days_before, days_after, timezone_name, caller, mailboxes):
+def _validate(month, days_before, days_after, timezone_name, caller, mailboxes, date_from=None, date_to=None):
     if caller not in VALID_CALLERS:
         raise FinderInputError(f"caller must be one of {sorted(VALID_CALLERS)}")
     try:
-        start, end = month_window(
-            month, days_before=days_before, days_after=days_after, timezone_name=timezone_name
-        )
+        if date_from is not None or date_to is not None:
+            start, end = range_window(date_from, date_to, timezone_name=timezone_name)
+        elif month is None:
+            raise WindowError("give from and to (ISO dates, to exclusive) or month (YYYY-MM)")
+        else:
+            start, end = month_window(
+                month, days_before=days_before, days_after=days_after, timezone_name=timezone_name
+            )
     except WindowError as exc:
         raise FinderInputError(str(exc)) from None
     if mailboxes is not None:
@@ -267,7 +284,10 @@ def find_invoices(
     db: "Session",
     user_id: str,
     *,
-    month: str,
+    month: str | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    limit: int = PAGE_SIZE,
     days_before: int = 5,
     days_after: int = 15,
     timezone: str = "Asia/Kolkata",  # noqa: A002 — the MCP argument name
@@ -283,7 +303,12 @@ def find_invoices(
     """
     from db.models import InvoiceCandidate, InvoiceFindRun
 
-    start, end = _validate(month, days_before, days_after, timezone, caller, mailboxes)
+    start, end = _validate(month, days_before, days_after, timezone, caller, mailboxes, date_from, date_to)
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= PAGE_SIZE:
+        raise FinderInputError(f"limit must be a whole number from 1 to {PAGE_SIZE}")
+    if month is None:
+        # the run is labelled with the month the window starts in (invoice_find_runs.month)
+        month = start.strftime("%Y-%m")
 
     if page_token:
         find_id, offset = _decode_token(page_token)
@@ -295,7 +320,7 @@ def find_invoices(
         cutoff = _naive_utc(datetime.now(tz=_UTC) - PAGE_TOKEN_TTL)
         if run is None or _naive_utc(run.created_at) < cutoff:
             raise FinderInputError("page_token is not valid — start a new find")
-        return _page(db, run, offset)
+        return _page(db, run, offset, limit)
 
     accounts = _resolve_mailboxes(db, user_id, mailboxes)
     query = SearchQuery(after=start, before=end)
@@ -355,4 +380,4 @@ def find_invoices(
             )
         )
     db.commit()
-    return _page(db, run, 0)
+    return _page(db, run, 0, limit)

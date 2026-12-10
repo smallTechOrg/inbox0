@@ -2,7 +2,7 @@
 
 No network. A scripted fake provider stands in for router0; the contract under
 test: one provider, no client-side failover (router0 does it), errors surface
-with accounting, settings resolve the AGENT_LLM_* names with legacy fallbacks,
+with accounting, settings resolve the INBOX0_LLM_* names with legacy fallbacks,
 and `complete_json` (the invoice finder's entry) records an llm_calls row with
 `purpose` + `routed_provider` and `run_id=None`.
 """
@@ -152,12 +152,12 @@ async def test_malformed_entries_degrade_to_missing_or_invalid_never_a_crash():
 
 
 _LLM_ENV = (
-    "AGENT_LLM_API_KEY",
     "INBOX0_LLM_API_KEY",
+    "AGENT_LLM_API_KEY",
     "AGENT_ROUTER0_API_KEY",
-    "AGENT_LLM_BASE_URL",
+    "INBOX0_LLM_BASE_URL",
     "AGENT_ROUTER0_BASE_URL",
-    "AGENT_LLM_MODEL",
+    "INBOX0_LLM_MODEL",
     "AGENT_ROUTER0_FALLBACK_MODEL",
 )
 
@@ -182,11 +182,11 @@ def test_defaults_are_router0_and_claude_haiku(monkeypatch):
 def test_new_names_win_over_legacy_names(monkeypatch):
     s = _settings(
         monkeypatch,
-        AGENT_LLM_API_KEY="new-key",
+        INBOX0_LLM_API_KEY="new-key",
         AGENT_ROUTER0_API_KEY="old-key",
-        AGENT_LLM_BASE_URL="https://new.example/v1",
+        INBOX0_LLM_BASE_URL="https://new.example/v1",
         AGENT_ROUTER0_BASE_URL="https://old.example/v1",
-        AGENT_LLM_MODEL="new-model",
+        INBOX0_LLM_MODEL="new-model",
         AGENT_ROUTER0_FALLBACK_MODEL="old-model",
     )
     assert (s.llm_api_key, s.llm_base_url, s.llm_model) == (
@@ -197,8 +197,8 @@ def test_new_names_win_over_legacy_names(monkeypatch):
 def test_legacy_names_fill_in_even_when_an_earlier_alias_is_empty(monkeypatch):
     s = _settings(
         monkeypatch,
-        AGENT_LLM_API_KEY="",
         INBOX0_LLM_API_KEY="",
+        AGENT_LLM_API_KEY="",
         AGENT_ROUTER0_API_KEY="legacy-key",
         AGENT_ROUTER0_BASE_URL="https://legacy.example/v1",
         AGENT_ROUTER0_FALLBACK_MODEL="legacy-model",
@@ -218,7 +218,7 @@ def test_make_provider_builds_router0_from_settings(monkeypatch):
     from llm.client import make_provider
     from llm.providers.router0 import Router0Provider
 
-    provider = make_provider(_settings(monkeypatch, AGENT_LLM_API_KEY="test-key"))
+    provider = make_provider(_settings(monkeypatch, INBOX0_LLM_API_KEY="test-key"))
     assert isinstance(provider, Router0Provider)
     assert provider.name == "router0"
     assert provider.default_model == "claude-haiku-5-5"
@@ -227,7 +227,7 @@ def test_make_provider_builds_router0_from_settings(monkeypatch):
 def test_make_provider_without_a_key_names_the_env_var(monkeypatch):
     from llm.client import make_provider
 
-    with pytest.raises(LLMError, match="AGENT_LLM_API_KEY"):
+    with pytest.raises(LLMError, match="INBOX0_LLM_API_KEY"):
         make_provider(_settings(monkeypatch))
 
 

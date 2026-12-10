@@ -11,8 +11,8 @@
 #    seeded fake user + minted session →
 #    pnpm --dir frontend exec playwright test tests/e2e/p13
 #
-# Live Gmail is never touched: the backend runs with AGENT_GMAIL_FAKE_DIR (fake
-# mailboxes), AGENT_TEST_ISOLATION=1 and AGENT_GMAIL_WRITE_DISABLED=1. Secrets come
+# Live Gmail is never touched: the backend runs with INBOX0_GMAIL_FAKE_DIR (fake
+# mailboxes), INBOX0_TEST_ISOLATION=1 and INBOX0_GMAIL_WRITE_DISABLED=1. Secrets come
 # from the repo-root .env (loaded by pydantic-settings); explicit env vars set here
 # override .env values. Both servers are killed (process groups) on exit.
 set -euo pipefail
@@ -119,18 +119,18 @@ DB_URL="sqlite:///$TMP/gate.db"
 # Environment shared by alembic, the seed/mint CLI and the backend. Explicit env
 # vars beat the repo-root .env in pydantic-settings, so the live DB/mailboxes in
 # .env are never reached. Zer0 is unset (legacy sign-in; the session is minted).
-export AGENT_DATABASE_URL="$DB_URL"
-export AGENT_GMAIL_FAKE_DIR="$ROOT/tests/fixtures/fake_gmail"
-export AGENT_TEST_ISOLATION=1
-export AGENT_GMAIL_WRITE_DISABLED=1
-export AGENT_PUBLIC_URL="http://localhost:$FRONTEND_PORT"
-export AGENT_ZER0_ISSUER=""
+export INBOX0_DATABASE_URL="$DB_URL"
+export INBOX0_GMAIL_FAKE_DIR="$ROOT/tests/fixtures/fake_gmail"
+export INBOX0_TEST_ISOLATION=1
+export INBOX0_GMAIL_WRITE_DISABLED=1
+export INBOX0_PUBLIC_URL="http://localhost:$FRONTEND_PORT"
+export INBOX0_ZER0_ISSUER=""
 export PORT="$BACKEND_PORT"
 
 # ---------------------------------------------------------------------------
 step "1/5 alembic upgrade head on a fresh temp SQLite DB ($TMP/gate.db)"
 uv run alembic upgrade head
-[ -s "$TMP/gate.db" ] || die "alembic did not create $TMP/gate.db — AGENT_DATABASE_URL was not honoured"
+[ -s "$TMP/gate.db" ] || die "alembic did not create $TMP/gate.db — INBOX0_DATABASE_URL was not honoured"
 uv run alembic current
 
 # ---------------------------------------------------------------------------
@@ -139,14 +139,14 @@ uv run alembic current
 # integration tests that build their own settings see the default (real-source)
 # configuration exactly as on a developer machine.
 step "2/5 uv run pytest tests/unit tests/integration -q"
-env -u AGENT_GMAIL_FAKE_DIR -u AGENT_DATABASE_URL -u AGENT_PUBLIC_URL -u AGENT_ZER0_ISSUER \
-    -u AGENT_GMAIL_WRITE_DISABLED -u PORT \
+env -u INBOX0_GMAIL_FAKE_DIR -u INBOX0_DATABASE_URL -u INBOX0_PUBLIC_URL -u INBOX0_ZER0_ISSUER \
+    -u INBOX0_GMAIL_WRITE_DISABLED -u PORT \
   uv run pytest tests/unit tests/integration -q \
     --deselect tests/integration/p13/test_router0_live.py
 
 step "3/5 uv run pytest tests/integration/p13/test_router0_live.py -q (real router0 call)"
-env -u AGENT_GMAIL_FAKE_DIR -u AGENT_DATABASE_URL -u AGENT_PUBLIC_URL -u AGENT_ZER0_ISSUER \
-    -u AGENT_GMAIL_WRITE_DISABLED -u PORT \
+env -u INBOX0_GMAIL_FAKE_DIR -u INBOX0_DATABASE_URL -u INBOX0_PUBLIC_URL -u INBOX0_ZER0_ISSUER \
+    -u INBOX0_GMAIL_WRITE_DISABLED -u PORT \
   uv run pytest tests/integration/p13/test_router0_live.py -q
 
 # ---------------------------------------------------------------------------

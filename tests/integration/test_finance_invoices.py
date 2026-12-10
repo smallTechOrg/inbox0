@@ -235,7 +235,7 @@ class TestMigrationAndSeed:
 
         root = Path(__file__).resolve().parents[2]
         url = fresh_db_url  # fresh Postgres db in the P15 gate / CI, else tmp SQLite
-        monkeypatch.setenv("AGENT_DATABASE_URL", url)
+        monkeypatch.setenv("INBOX0_DATABASE_URL", url)
         import config.settings as settings_module
 
         settings_module.reset_settings()

@@ -12,7 +12,7 @@ client id, ``exp``/``iat`` 60 s skew, ``nonce``, ``email_verified``), upserts th
 inbox0's own session cookie (with the Zer0 ``tenant``/``sub``/``roles`` for ``/api/me``), then redirects to ``/``.
 
 Every failure is a small HTML page ("Sign-in failed — try again" + a link): 400 for a bad state / token, 502 when the
-code exchange (or Zer0) fails — never a traceback. With ``AGENT_ZER0_ISSUER`` unset both paths answer
+code exchange (or Zer0) fails — never a traceback. With ``INBOX0_ZER0_ISSUER`` unset both paths answer
 ``404 {code:"zer0_disabled"}``.
 """
 

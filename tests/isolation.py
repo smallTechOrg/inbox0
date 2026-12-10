@@ -236,7 +236,7 @@ def _assert_isolated_postgres(url: str) -> None:
         raise RealDatabaseError(
             f"{current_test_name()}: refusing to bind Postgres database {name!r} — only a "
             "throwaway inbox0_test_<hex> database created by this test session (from "
-            "AGENT_TEST_DATABASE_URL) is allowed; never the real inbox0 or any other database."
+            "INBOX0_TEST_DATABASE_URL) is allowed; never the real inbox0 or any other database."
         )
 
 
@@ -417,7 +417,7 @@ def assert_not_real_gmail_write(method: object, uri: object) -> None:
             f"{current_test_name()}: refusing a live Gmail WRITE from a test "
             f"({method_s} {uri_s}). Under tests the mutation choke point must "
             "record the audit row and return applied WITHOUT calling Gmail "
-            "(AGENT_TEST_ISOLATION=1) — a real mutation on the live mailbox "
+            "(INBOX0_TEST_ISOLATION=1) — a real mutation on the live mailbox "
             "cannot be undone by a test teardown."
         )
 

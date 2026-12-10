@@ -64,8 +64,8 @@ createdb inbox0
 uv run alembic upgrade head          # migrations 0001 … 0004 (head 0004_document_fetch_source)
 ```
 
-Point it elsewhere with `AGENT_DATABASE_URL=postgresql+psycopg://user:pass@host:5432/db`. An explicit
-`sqlite:///…` URL still works (e.g. an older `.env` with `AGENT_DATABASE_URL=sqlite:///./zero_inbox.db`).
+Point it elsewhere with `INBOX0_DATABASE_URL=postgresql+psycopg://user:pass@host:5432/db`. An explicit
+`sqlite:///…` URL still works (e.g. an older `.env` with `INBOX0_DATABASE_URL=sqlite:///./zero_inbox.db`).
 
 **Moving an existing SQLite database to Postgres (one-off).** The copy script opens the SQLite file
 read-only (it never modifies or deletes it), copies every table in foreign-key order with ids kept and
@@ -75,14 +75,14 @@ same revision; the copy is one transaction.
 
 ```bash
 createdb inbox0
-AGENT_DATABASE_URL=postgresql+psycopg://$USER@127.0.0.1:5432/inbox0 uv run alembic upgrade head
+INBOX0_DATABASE_URL=postgresql+psycopg://$USER@127.0.0.1:5432/inbox0 uv run alembic upgrade head
 uv run python scripts/sqlite_to_postgres.py --sqlite ./zero_inbox.db \
   --postgres postgresql+psycopg://$USER@127.0.0.1:5432/inbox0
-# then drop AGENT_DATABASE_URL=sqlite:/// from .env (or set it to the Postgres URL)
+# then drop INBOX0_DATABASE_URL=sqlite:/// from .env (or set it to the Postgres URL)
 ```
 
 Stop the dev server first (or copy the SQLite file aside) so the copy sees a settled database. Keep the
-same `AGENT_SECRET_KEY`: the copied refresh tokens are encrypted with it.
+same `INBOX0_SECRET_KEY`: the copied refresh tokens are encrypted with it.
 
 ### 2. Create your Google Cloud OAuth client (test mode)
 
@@ -101,10 +101,15 @@ same `AGENT_SECRET_KEY`: the copied refresh tokens are encrypted with it.
    Phase 1 only ever issues **read** calls; the write scopes are requested once now so Phase 2 does
    not force a second consent round.
 5. **Credentials → Create credentials → OAuth client ID → Web application.**
-   Authorised redirect URI: `http://localhost:8001/auth/google/callback`
+   Authorised redirect URI: `http://localhost:3000/api/mailboxes/oauth/callback` (mailbox connect; sign-in is Zer0's)
 6. Copy the **Client ID** and **Client secret**.
 
 ### 3. Configure `.env`
+
+Every setting is `INBOX0_<NAME>`; the old `AGENT_<NAME>` names are still read for one release. Sign-in is only
+through Zer0 (`INBOX0_ZER0_*`); with no issuer the server starts only on a developer machine (`INBOX0_PUBLIC_URL`
+on `http://localhost`, not on Cloud Run). Public health: `GET /health` → `{"status":"ok","version":"<sha>"}`
+(503 `error` when the database is down); `GET /api/health` keeps its detailed shape.
 
 ```bash
 cp .env.example .env
@@ -114,21 +119,21 @@ Then fill it in. `.env` is git-ignored and **must never be committed**.
 
 | Variable | Meaning |
 |----------|---------|
-| `AGENT_DATABASE_URL` | Postgres URL; empty = `postgresql+psycopg://$USER@127.0.0.1:5432/inbox0` (or composed from `AGENT_DB_*` when `AGENT_DB_HOST` is set — hosted) |
-| `AGENT_DB_HOST`, `AGENT_DB_PORT`, `AGENT_DB_NAME`, `AGENT_DB_USER`, `AGENT_DB_PASSWORD`, `AGENT_DB_SSLMODE` | hosted only: parts of the Cloud SQL URL (password URL-quoted; from Secret Manager) |
-| `AGENT_TEST_DATABASE_URL` | tests only: a Postgres server the suite creates/drops its throwaway `inbox0_test_<hex>` databases on |
-| `AGENT_GMAIL_READ_ONLY` | `true` = mailboxes connect with `gmail.readonly` only and no Gmail write is ever made (hosted default) |
-| `AGENT_LLM_API_KEY` | your router0 token (legacy `INBOX0_LLM_API_KEY` / `AGENT_ROUTER0_API_KEY` still read) |
-| `AGENT_LLM_BASE_URL` | `https://api.router0.smalltech.in/v1` |
-| `AGENT_LLM_MODEL` | `claude-haiku-5-5` |
-| `AGENT_GOOGLE_CLIENT_ID` | from step 2 |
-| `AGENT_GOOGLE_CLIENT_SECRET` | from step 2 |
-| `AGENT_GOOGLE_REDIRECT_URI` | `http://localhost:8001/auth/google/callback` |
-| `AGENT_SECRET_KEY` | signs sessions + encrypts stored refresh tokens (see below) |
+| `INBOX0_DATABASE_URL` | Postgres URL; empty = `postgresql+psycopg://$USER@127.0.0.1:5432/inbox0` (or composed from `INBOX0_DB_*` when `INBOX0_DB_HOST` is set — hosted) |
+| `INBOX0_DB_HOST`, `INBOX0_DB_PORT`, `INBOX0_DB_NAME`, `INBOX0_DB_USER`, `INBOX0_DB_PASSWORD`, `INBOX0_DB_SSLMODE` | hosted only: parts of the Cloud SQL URL (password URL-quoted; from Secret Manager) |
+| `INBOX0_TEST_DATABASE_URL` | tests only: a Postgres server the suite creates/drops its throwaway `inbox0_test_<hex>` databases on |
+| `INBOX0_GMAIL_READ_ONLY` | `true` = mailboxes connect with `gmail.readonly` only and no Gmail write is ever made (hosted default) |
+| `INBOX0_LLM_API_KEY` | your router0 token (legacy `AGENT_LLM_API_KEY` / `AGENT_ROUTER0_API_KEY` still read) |
+| `INBOX0_LLM_BASE_URL` | `https://api.router0.smalltech.in/v1` |
+| `INBOX0_LLM_MODEL` | `claude-haiku-5-5` |
+| `INBOX0_GOOGLE_CLIENT_ID` | from step 2 |
+| `INBOX0_GOOGLE_CLIENT_SECRET` | from step 2 |
+| `INBOX0_SECRET_KEY` | signs sessions + encrypts stored refresh tokens (see below) |
 | `PORT` | `8001` |
-| `AGENT_LOG_LEVEL` | `INFO` |
+| `INBOX0_LOG_LEVEL` | `INFO` |
 | `LANGCHAIN_API_KEY` | *optional* — enables LangSmith tracing when present |
-| `AGENT_PUBLIC_URL`, `AGENT_ZER0_*`, `AGENT_LEGACY_LOGIN`, `AGENT_MCP_TOKEN_*`, `AGENT_GOOGLE_MAILBOX_REDIRECT_URI`, `AGENT_GMAIL_FAKE_DIR` | Phase 4 (Zer0 sign-in, mailboxes, invoice finder, MCP) — see `.env.example` |
+| `INBOX0_PUBLIC_URL`, `INBOX0_ZER0_*`, `INBOX0_MCP_TOKEN_*`, `INBOX0_GOOGLE_MAILBOX_REDIRECT_URI`, `INBOX0_GMAIL_FAKE_DIR` | Phase 4 (Zer0 sign-in, mailboxes, invoice finder, MCP) — see `.env.example` |
+| `INBOX0_VERSION` | the deployed commit, shown by `GET /health` (set by `deploy/deploy.sh`; `dev` when unset) |
 
 Generate a secret key:
 
@@ -218,17 +223,17 @@ rules, chat, digest, backlog cleanup and the cost panel. See [`spec/roadmap.md`]
 Tests and evals run against the **real** router0 LLM gateway and the **real** Gmail API using the keys
 in `.env`. Nothing is stubbed at the integration or E2E level.
 
-**Postgres (the production engine).** Set `AGENT_TEST_DATABASE_URL` to any database on a Postgres
+**Postgres (the production engine).** Set `INBOX0_TEST_DATABASE_URL` to any database on a Postgres
 server you may create databases on; the suite connects to it only to create one fresh, migrated
 (`alembic upgrade head`) `inbox0_test_<hex>` database per session (plus one per migration test), and
 drops them at the end. The isolation guard refuses any other database, including `inbox0`:
 
 ```bash
-AGENT_TEST_DATABASE_URL=postgresql+psycopg://$USER@127.0.0.1:5432/postgres \
+INBOX0_TEST_DATABASE_URL=postgresql+psycopg://$USER@127.0.0.1:5432/postgres \
   uv run pytest tests/unit tests/integration -q
 ```
 
-Without `AGENT_TEST_DATABASE_URL` each test gets a throwaway SQLite file under `tmp_path` (quick local
+Without `INBOX0_TEST_DATABASE_URL` each test gets a throwaway SQLite file under `tmp_path` (quick local
 loop only; CI and `./scripts/gate-p15.sh` always run on Postgres).
 
 ### The full Phase 1 gate
@@ -288,15 +293,15 @@ database/role and domain mapping are Terraform's (account0 master plan, `infra` 
   service, pytest unit+integration on Postgres, frontend build) and `deploy.yml` (after green CI on
   `main` or manual; keyless WIF provider `inbox0-github`, deployer `zer0-deployer`, then a health check
   and `scripts/smoke-hosted.sh`).
-- **Settings**: plain env `AGENT_DB_HOST=10.110.112.7 AGENT_DB_PORT=5432 AGENT_DB_NAME=inbox0
-  AGENT_DB_USER=inbox0_app AGENT_DB_SSLMODE=require AGENT_PUBLIC_URL=https://inbox0.smalltech.in
-  AGENT_ZER0_ISSUER=https://zer0.smalltech.in AGENT_ZER0_CLIENT_ID=inbox0 AGENT_GMAIL_READ_ONLY=true
-  AGENT_GOOGLE_MAILBOX_REDIRECT_URI=https://inbox0.smalltech.in/api/mailboxes/oauth/callback`, plus
-  `AGENT_GOOGLE_CLIENT_ID` (GitHub variable). Secrets (Secret Manager, values set by hand, mounted by
-  name): `AGENT_DB_PASSWORD`←`inbox0-db-password`, `AGENT_SECRET_KEY`←`inbox0-secret-key`,
-  `AGENT_LLM_API_KEY`←`inbox0-llm-api-key` (required); `AGENT_ZER0_CLIENT_SECRET`←`inbox0-zer0-client-secret`,
-  `AGENT_GOOGLE_CLIENT_SECRET`←`inbox0-google-client-secret`, `AGENT_MCP_TOKEN_ZER0`←`inbox0-mcp-token-zer0`,
-  `AGENT_MCP_TOKEN_ACCOUNT0`←`inbox0-mcp-token-account0` (mounted when they have a value).
+- **Settings**: plain env `INBOX0_DB_HOST=10.110.112.7 INBOX0_DB_PORT=5432 INBOX0_DB_NAME=inbox0
+  INBOX0_DB_USER=inbox0_app INBOX0_DB_SSLMODE=require INBOX0_PUBLIC_URL=https://inbox0.smalltech.in
+  INBOX0_ZER0_ISSUER=https://zer0.smalltech.in INBOX0_ZER0_CLIENT_ID=inbox0 INBOX0_GMAIL_READ_ONLY=true
+  INBOX0_GOOGLE_MAILBOX_REDIRECT_URI=https://inbox0.smalltech.in/api/mailboxes/oauth/callback`, plus
+  `INBOX0_GOOGLE_CLIENT_ID` (GitHub variable). Secrets (Secret Manager, values set by hand, mounted by
+  name): `INBOX0_DB_PASSWORD`←`inbox0-db-password`, `INBOX0_SECRET_KEY`←`inbox0-secret-key`,
+  `INBOX0_LLM_API_KEY`←`inbox0-llm-api-key` (required); `INBOX0_ZER0_CLIENT_SECRET`←`inbox0-zer0-client-secret`,
+  `INBOX0_GOOGLE_CLIENT_SECRET`←`inbox0-google-client-secret`, `INBOX0_MCP_TOKEN_ZER0`←`inbox0-mcp-token-zer0`,
+  `INBOX0_MCP_TOKEN_ACCOUNT0`←`inbox0-mcp-token-account0` (mounted when they have a value).
 - **Redirect URIs to register**:
   - Zer0 OIDC client `inbox0` (production Zer0): `https://inbox0.smalltech.in/auth/zer0/callback`
   - Google OAuth web client (mailbox connect): `https://inbox0.smalltech.in/api/mailboxes/oauth/callback`
@@ -304,7 +309,7 @@ database/role and domain mapping are Terraform's (account0 master plan, `infra` 
   Zer0 sign-in and mailbox-connect pending state and the triage run/event bus live in process memory,
   so a second instance would fail sign-ins that land on the other instance. Keep max-instances at 1
   until that state moves to the database.
-- **Cookies** are `Secure` whenever `AGENT_PUBLIC_URL` is https (or the request arrived with
+- **Cookies** are `Secure` whenever `INBOX0_PUBLIC_URL` is https (or the request arrived with
   `X-Forwarded-Proto: https`) — session, Google state, Zer0 pending and mailbox-connect state alike.
 - **Migrating the local data**: `scripts/sqlite_to_postgres.py` (above) works against any target URL.
 - **Gate / smoke**: `./scripts/gate-p15.sh` (fresh local Postgres DB → migrations → tests on Postgres →
@@ -337,6 +342,6 @@ spec/             the source of truth
 ## Security
 
 - Secrets live only in `.env`, which is git-ignored. Never hard-code or commit a key.
-- OAuth refresh tokens are encrypted at rest with Fernet, keyed from `AGENT_SECRET_KEY`.
+- OAuth refresh tokens are encrypted at rest with Fernet, keyed from `INBOX0_SECRET_KEY`.
 - Every `/api/*` route is scoped to the session's `user_id`; returning another user's row is a defect.
-- If you rotate `AGENT_SECRET_KEY`, existing stored tokens become undecryptable — reconnect Gmail.
+- If you rotate `INBOX0_SECRET_KEY`, existing stored tokens become undecryptable — reconnect Gmail.

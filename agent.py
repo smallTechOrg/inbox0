@@ -112,14 +112,14 @@ def check_env() -> None:
         return
     ok(".env exists")
 
-    if env_key_set(env, "AGENT_NVIDIA_API_KEY"):
-        ok("API key set: NVIDIA NIM (primary LLM)")
+    if any(env_key_set(env, k) for k in ("INBOX0_LLM_API_KEY", "AGENT_LLM_API_KEY", "AGENT_ROUTER0_API_KEY")):
+        ok("API key set: router0 (INBOX0_LLM_API_KEY)")
     else:
-        fail("No LLM key found in .env — set AGENT_NVIDIA_API_KEY")
-    if env_key_set(env, "AGENT_ROUTER0_API_KEY"):
-        ok("API key set: router0 (LLM fallback)")
+        fail("No LLM key found in .env — set INBOX0_LLM_API_KEY (router0)")
+    if any(env_key_set(env, k) for k in ("INBOX0_SECRET_KEY", "AGENT_SECRET_KEY")):
+        ok("INBOX0_SECRET_KEY set")
     else:
-        warn("AGENT_ROUTER0_API_KEY not set — no automatic LLM fallback")
+        fail("INBOX0_SECRET_KEY not set — see .env.example")
 
 
 def check_python_env() -> None:

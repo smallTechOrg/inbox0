@@ -1,6 +1,6 @@
 """Copy an existing inbox0 SQLite database into an EMPTY, Alembic-migrated Postgres database (one-off, Phase 5).
 
-    uv run alembic upgrade head                      # on the target first (AGENT_DATABASE_URL=<target>)
+    uv run alembic upgrade head                      # on the target first (INBOX0_DATABASE_URL=<target>)
     uv run python scripts/sqlite_to_postgres.py --sqlite ./zero_inbox.db \
         --postgres postgresql+psycopg://$USER@127.0.0.1:5432/inbox0
 

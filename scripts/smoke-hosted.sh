@@ -6,6 +6,8 @@
 #   1. GET  /api/health          → 200, ok, data.status=ok, data.db=postgresql
 #   2. POST /mcp (no bearer)     → 401
 #   3. GET  /auth/zer0/login     → 302 to the production Zer0 (https://zer0.smalltech.in/…), Secure pending cookie
+#   4. GET  /health              → 200 {"status":"ok","version":…} (agent standard § Health)
+#   5. GET  /auth/google/login   → 404 (sign-in is only through Zer0)
 # Read-only: no sign-in, no Gmail, no secret is sent.
 set -euo pipefail
 
@@ -45,5 +47,20 @@ if [[ "$URL" == https://* ]]; then
   grep -i '^set-cookie:' "$TMP/login.h" | grep -qi 'secure' || fail "pending cookie is not Secure on https"
   echo "    pending cookie: Secure"
 fi
+
+echo "==> GET $URL/health"
+code="$(curl -sS -m 60 -o "$TMP/std.json" -w '%{http_code}' "$URL/health")" || fail "/health request failed"
+[ "$code" = "200" ] || fail "/health returned $code"
+python3 -I - "$TMP/std.json" <<'PY' || fail "/health body is not {status: ok, version}"
+import json, sys
+body = json.load(open(sys.argv[1]))
+print(f"    status={body.get('status')} version={body.get('version')}")
+sys.exit(0 if body.get("status") == "ok" and body.get("version") else 1)
+PY
+
+echo "==> GET $URL/auth/google/login (retired)"
+code="$(curl -sS -m 60 -o /dev/null -w '%{http_code}' "$URL/auth/google/login")" || fail "google login request failed"
+[ "$code" = "404" ] || fail "/auth/google/login returned $code (expected 404: sign-in is only through Zer0)"
+echo "    404"
 
 echo "SMOKE OK: $URL"

@@ -40,7 +40,7 @@ def test_id_token_lifetime_over_600s_is_refused(fake_zer0: FakeZer0):
 
 
 def test_pinned_tenant_must_match(fake_zer0: FakeZer0, monkeypatch):
-    configure_env(monkeypatch, fake_zer0, AGENT_ZER0_TENANT="smalltech")
+    configure_env(monkeypatch, fake_zer0, INBOX0_ZER0_TENANT="smalltech")
     with pytest.raises(IdentityError, match="different organisation"):
         verify_id_token(fake_zer0.mint_id_token(nonce="n", tenant="acme"), nonce="n")
     assert verify_id_token(fake_zer0.mint_id_token(nonce="n", tenant="smalltech"), nonce="n")["tenant"] == "smalltech"

@@ -55,7 +55,7 @@ while true; do
     exit 0
   fi
   # 78 = os.EX_CONFIG, raised by src/__main__.py for an unrecoverable configuration
-  # error (e.g. a missing AGENT_SECRET_KEY). Restarting cannot fix it, and a
+  # error (e.g. a missing INBOX0_SECRET_KEY). Restarting cannot fix it, and a
   # readable banner repeated 100 times is still an unreadable crash loop.
   if [[ "$status" -eq 78 ]]; then
     echo "$LOG_PREFIX $(date -u +%FT%TZ) fatal configuration error (78) — not restarting" >&2
