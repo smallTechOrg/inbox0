@@ -18,7 +18,7 @@ env:
 jobs:
   # tests/unit + tests/integration on PostgreSQL 17 (the production engine). The suite creates and drops its own
   # inbox0_test_<hex> databases on the server named by INBOX0_TEST_DATABASE_URL (tests/pg.py).
-  # Real-key rule: the real-LLM tests call router0 with the repository secret INBOX0_LLM_API_KEY (or the older AGENT_LLM_API_KEY) and FAIL (never skip)
+  # Real-key rule: the real-LLM tests call router0 with the repository secret INBOX0_LLM_API_KEY (or the older secret name AGENT_LLM_API_KEY) and FAIL (never skip)
   # without it. Live Gmail is never reached (test-isolation guard).
   tests-postgres:
     runs-on: ubuntu-latest

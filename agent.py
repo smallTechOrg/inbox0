@@ -112,11 +112,11 @@ def check_env() -> None:
         return
     ok(".env exists")
 
-    if any(env_key_set(env, k) for k in ("INBOX0_LLM_API_KEY", "AGENT_LLM_API_KEY", "AGENT_ROUTER0_API_KEY")):
+    if any(env_key_set(env, k) for k in ("INBOX0_LLM_API_KEY",)):
         ok("API key set: router0 (INBOX0_LLM_API_KEY)")
     else:
         fail("No LLM key found in .env — set INBOX0_LLM_API_KEY (router0)")
-    if any(env_key_set(env, k) for k in ("INBOX0_SECRET_KEY", "AGENT_SECRET_KEY")):
+    if any(env_key_set(env, k) for k in ("INBOX0_SECRET_KEY",)):
         ok("INBOX0_SECRET_KEY set")
     else:
         fail("INBOX0_SECRET_KEY not set — see .env.example")

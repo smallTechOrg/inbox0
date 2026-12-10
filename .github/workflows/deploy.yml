@@ -33,8 +33,7 @@ env:
   DEPLOY_SERVICE_ACCOUNT: zer0-deployer@ai-agent-boilerplate0.iam.gserviceaccount.com
   SERVICE_URL: https://inbox0.smalltech.in
   # Non-secret Google OAuth client id (repository/environment variable); the secret is inbox0-google-client-secret.
-  # (The pre-standard variable name AGENT_GOOGLE_CLIENT_ID is read as a fallback for one release.)
-  INBOX0_GOOGLE_CLIENT_ID: ${{ vars.INBOX0_GOOGLE_CLIENT_ID || vars.AGENT_GOOGLE_CLIENT_ID }}
+  INBOX0_GOOGLE_CLIENT_ID: ${{ vars.INBOX0_GOOGLE_CLIENT_ID }}
 
 jobs:
   deploy:

@@ -13,7 +13,7 @@
 # an enabled version; the three required ones must, the rest are optional-if-they-exist.
 # Plain settings go into a private temporary env file (never printed); INBOX0_GOOGLE_CLIENT_ID comes from this
 # process's environment (GitHub Actions: repository/environment variable). Every optional setting is read as
-# INBOX0_<NAME>, falling back to the pre-standard AGENT_<NAME> for one release. INBOX0_VERSION = the short SHA of the
+# INBOX0_<NAME>. INBOX0_VERSION = the short SHA of the
 # commit being deployed (GET /health shows it).
 # Scaling: max-instances=1 is REQUIRED, not a cost knob — the Zer0 sign-in and mailbox-connect pending state and the
 # triage run/event bus live in process memory (single instance; see README "Deploy").
@@ -85,11 +85,7 @@ FIXED_ENV=(
   "INBOX0_VERSION=$VERSION"
 )
 # Taken from this process's environment when set (GitHub variables); never secrets.
-# Each is also read from the legacy AGENT_<NAME> when the INBOX0_ name is unset (one release).
 OPTIONAL_ENV=(INBOX0_GOOGLE_CLIENT_ID INBOX0_LLM_MODEL INBOX0_ZER0_TENANT INBOX0_ZER0_TENANTS)
-if [ -z "${INBOX0_GOOGLE_CLIENT_ID:-}" ] && [ -n "${AGENT_GOOGLE_CLIENT_ID:-}" ]; then
-  INBOX0_GOOGLE_CLIENT_ID="$AGENT_GOOGLE_CLIENT_ID"; export INBOX0_GOOGLE_CLIENT_ID
-fi
 
 # A secret is usable when it has an enabled version (metadata only; values are never read).
 secret_ready() {
@@ -127,8 +123,7 @@ import json, os, sys
 out, pairs = sys.argv[1], sys.argv[2:]
 env = dict(p.split("=", 1) for p in pairs)
 for k in os.environ.get("OPTIONAL_NAMES", "").split():
-    legacy = "AGENT_" + k.removeprefix("INBOX0_")
-    value = os.environ.get(k, "") or os.environ.get(legacy, "")
+    value = os.environ.get(k, "")
     if value:
         env[k] = value
 json.dump(env, open(out, "w"))

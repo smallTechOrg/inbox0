@@ -71,8 +71,6 @@ INVERSE_MUTATION: dict[str, str] = {
 #: Either one being "1" disables live Gmail writes.
 WRITE_DISABLED_ENV = "INBOX0_GMAIL_WRITE_DISABLED"
 TEST_ISOLATION_ENV = "INBOX0_TEST_ISOLATION"
-#: The pre-standard names of the same two flags; still honoured (a guard only ever gets stricter).
-LEGACY_GUARD_ENVS = ("AGENT_GMAIL_WRITE_DISABLED", "AGENT_TEST_ISOLATION")
 
 
 class ForbiddenMutation(ChannelError):
@@ -81,7 +79,7 @@ class ForbiddenMutation(ChannelError):
 
 def gmail_writes_disabled() -> bool:
     """True when the test-isolation guard, or read-only mode, has switched Gmail writes off."""
-    if any(os.environ.get(name, "") == "1" for name in (WRITE_DISABLED_ENV, TEST_ISOLATION_ENV, *LEGACY_GUARD_ENVS)):
+    if any(os.environ.get(name, "") == "1" for name in (WRITE_DISABLED_ENV, TEST_ISOLATION_ENV)):
         return True
     from channels.gmail.oauth import gmail_read_only
 

@@ -141,9 +141,7 @@ Zer0 (Slack) ──Bearer INBOX0_MCP_TOKEN_ZER0 + X-Zer0-Identity(aud inbox0)─
 
 All inbox0 LLM calls go to **router0** only: `INBOX0_LLM_BASE_URL` (default `https://api.router0.smalltech.in/v1`),
 `INBOX0_LLM_API_KEY` (an `r0-sk-…` token), `INBOX0_LLM_MODEL` (default `claude-haiku-5-5`). router0 does the provider
-failover that the NVIDIA-primary/router0-fallback client did; the direct NVIDIA path is removed. The old
-`AGENT_ROUTER0_API_KEY` / `AGENT_ROUTER0_BASE_URL` / `AGENT_ROUTER0_FALLBACK_MODEL` are still read as fallbacks for
-one release. `llm_calls.provider` = `router0` with the routed provider from `X-Router0-Provider` in a new
+failover that the NVIDIA-primary/router0-fallback client did; the direct NVIDIA path is removed. `llm_calls.provider` = `router0` with the routed provider from `X-Router0-Provider` in a new
 `routed_provider` column. Hard timeout (`INBOX0_LLM_TIMEOUT_SECONDS`) unchanged.
 > **Assumed:** the user's "all AI calls via router0" decision supersedes the NVIDIA-primary design and the roadmap
 > success criterion about an NVIDIA outage; `CLAUDE.md`'s LLM hard rule carries the same update.
@@ -167,7 +165,7 @@ one release. `llm_calls.provider` = `router0` with the routed provider from `X-R
 ## New settings (Phase 4–5)
 
 Every setting is `INBOX0_<NAME>` (smallTech agent standard § Settings, SMA-176); the pre-standard `AGENT_<NAME>`
-names are read as a fallback for one release (an `INBOX0_` name always wins).
+names were read as a fallback for one release and are no longer read (SMA-188).
 
 | Env | Default | Meaning |
 |---|---|---|
@@ -220,7 +218,7 @@ arguments, so a call can only reach the asking person's own mailboxes.
 |---|---|
 | Language | Python 3.12+ (backend), TypeScript (frontend) |
 | Agent framework | LangGraph |
-| LLM | router0 only (smallTech's OpenAI-compatible LLM gateway; does provider failover) — `INBOX0_LLM_API_KEY`, `INBOX0_LLM_BASE_URL=https://api.router0.smalltech.in/v1`, `INBOX0_LLM_MODEL=claude-haiku-5-5` (legacy `AGENT_ROUTER0_*` read as fallbacks for one release) |
+| LLM | router0 only (smallTech's OpenAI-compatible LLM gateway; does provider failover) — `INBOX0_LLM_API_KEY`, `INBOX0_LLM_BASE_URL=https://api.router0.smalltech.in/v1`, `INBOX0_LLM_MODEL=claude-haiku-5-5` |
 | Backend | FastAPI + uvicorn, port 8001 (`PORT`/`INBOX0_PORT`) |
 | Database | SQLite via SQLAlchemy 2.x (`sqlite:///./data/agent.db`); Postgres migration path documented in Phase 3 (`docs/postgres-migration.md`) — schema uses only Postgres-compatible types |
 | Frontend | Next.js 15 + React 19, dev port 3000, `/api` proxied to backend |
