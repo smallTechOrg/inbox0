@@ -22,6 +22,9 @@ __all__ = [
     "SUBJECT_KEYWORDS",
     "SearchQuery",
     "month_window",
+    "parse_bound",
+    "range_window",
+    "MAX_RANGE_DAYS",
     "subject_matches_keywords",
     "EXCLUDED_LABELS",
 ]
@@ -41,6 +44,8 @@ _SUBJECT_RE = re.compile(
 )
 
 MAX_DAYS = 31
+#: Longest ``from``/``to`` window find_invoices accepts (a quarter + a little).
+MAX_RANGE_DAYS = 92
 
 
 class WindowError(ValueError):
@@ -79,6 +84,47 @@ def month_window(
     start = datetime(year, mon, 1, tzinfo=tz)
     next_month = datetime(year + (mon == 12), 1 if mon == 12 else mon + 1, 1, tzinfo=tz)
     return start - timedelta(days=before), next_month + timedelta(days=after)
+
+
+def _zone(timezone_name: object) -> ZoneInfo:
+    if not isinstance(timezone_name, str) or not timezone_name.strip():
+        raise WindowError("timezone must be an IANA name such as Asia/Kolkata")
+    try:
+        return ZoneInfo(timezone_name.strip())
+    except (ZoneInfoNotFoundError, ValueError):
+        raise WindowError(f"unknown timezone {timezone_name!r}") from None
+
+
+def parse_bound(name: str, value: object, timezone_name: str = "Asia/Kolkata") -> datetime:
+    """An agent-standard ``from``/``to`` value (ISO 8601 date or date-time) → aware datetime.
+
+    A date is midnight in ``timezone_name``; a date-time without an offset is read in ``timezone_name``.
+    """
+    if not isinstance(value, str) or not value.strip():
+        raise WindowError(f"{name} must be an ISO 8601 date (YYYY-MM-DD) or date-time")
+    raw = value.strip()
+    tz = _zone(timezone_name)
+    try:
+        if len(raw) == 10:
+            d = datetime.strptime(raw, "%Y-%m-%d")
+            return d.replace(tzinfo=tz)
+        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        raise WindowError(f"{name} must be an ISO 8601 date (YYYY-MM-DD) or date-time (got {raw!r})") from None
+    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=tz)
+
+
+def range_window(
+    date_from: object, date_to: object, *, timezone_name: str = "Asia/Kolkata", max_days: int | None = MAX_RANGE_DAYS
+) -> tuple[datetime, datetime]:
+    """``[from, to)`` from agent-standard ``from``/``to`` (``to`` exclusive)."""
+    start = parse_bound("from", date_from, timezone_name)
+    end = parse_bound("to", date_to, timezone_name)
+    if end <= start:
+        raise WindowError("to must be after from (to is exclusive)")
+    if max_days is not None and end - start > timedelta(days=max_days):
+        raise WindowError(f"from/to may span at most {max_days} days")
+    return start, end
 
 
 @dataclass(frozen=True)

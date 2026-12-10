@@ -1,6 +1,6 @@
 """Fernet encryption of OAuth refresh tokens at rest.
 
-The key is derived from ``AGENT_SECRET_KEY``. Two forms are accepted:
+The key is derived from ``INBOX0_SECRET_KEY``. Two forms are accepted:
 
 * a real Fernet key (44-char urlsafe-base64) — used verbatim;
 * any other passphrase — deterministically derived via SHA-256 → urlsafe-base64.
@@ -24,7 +24,7 @@ def derive_fernet_key(secret: str) -> bytes:
     """Return a valid Fernet key for ``secret``."""
     if not secret:
         raise CryptoError(
-            "AGENT_SECRET_KEY is empty — set it in .env before storing OAuth tokens"
+            "INBOX0_SECRET_KEY is empty — set it in .env before storing OAuth tokens"
         )
     candidate = secret.encode("utf-8")
     try:
@@ -58,7 +58,7 @@ class TokenCipher:
 
 
 def get_secret_key() -> str:
-    """Return ``AGENT_SECRET_KEY``, or raise ``FatalConfigError`` if it is unset.
+    """Return ``INBOX0_SECRET_KEY``, or raise ``FatalConfigError`` if it is unset.
 
     Phase 8: this never returns a default. The previous version swallowed every
     settings error and returned ``""``, which let callers silently derive a key

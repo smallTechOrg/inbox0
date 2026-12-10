@@ -241,10 +241,10 @@ def install(monkeypatch, app=None) -> FakeGoogleOAuth:
     from api import mailboxes
     import channels.gmail.store as store
 
-    monkeypatch.setenv("AGENT_GOOGLE_CLIENT_ID", FAKE_CLIENT_ID)
-    monkeypatch.setenv("AGENT_GOOGLE_CLIENT_SECRET", FAKE_CLIENT_SECRET)
-    monkeypatch.setenv("AGENT_PUBLIC_URL", "http://localhost:3000")
-    monkeypatch.delenv("AGENT_GOOGLE_MAILBOX_REDIRECT_URI", raising=False)
+    monkeypatch.setenv("INBOX0_GOOGLE_CLIENT_ID", FAKE_CLIENT_ID)
+    monkeypatch.setenv("INBOX0_GOOGLE_CLIENT_SECRET", FAKE_CLIENT_SECRET)
+    monkeypatch.setenv("INBOX0_PUBLIC_URL", "http://localhost:3000")
+    monkeypatch.delenv("INBOX0_GOOGLE_MAILBOX_REDIRECT_URI", raising=False)
     settings_module.reset_settings()
 
     fake = FakeGoogleOAuth()

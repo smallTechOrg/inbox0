@@ -1,6 +1,6 @@
 """Unit tests — runs-undo-api slice: whole-run undo (tools/undo.py + the route).
 
-The Gmail write API is never touched: ``AGENT_GMAIL_WRITE_DISABLED=1`` makes
+The Gmail write API is never touched: ``INBOX0_GMAIL_WRITE_DISABLED=1`` makes
 the choke point record mutations as applied without a network call, and the
 suite's network backstop would refuse any write regardless.
 """
@@ -43,7 +43,7 @@ class RecordingMutator:
 
 @pytest.fixture
 def client(alice, monkeypatch):
-    monkeypatch.setenv("AGENT_GMAIL_WRITE_DISABLED", "1")
+    monkeypatch.setenv("INBOX0_GMAIL_WRITE_DISABLED", "1")
     import api.runs as runs_module
 
     mutator = RecordingMutator()
@@ -179,7 +179,7 @@ def test_undo_of_foreign_run_is_404(client, db_session):
 
 def test_revoked_token_surfaces_as_gmail_reconnect(alice, db_session, monkeypatch):
     """Error path: ReauthRequired mid-undo → structured reconnect, progress kept."""
-    monkeypatch.setenv("AGENT_GMAIL_WRITE_DISABLED", "1")
+    monkeypatch.setenv("INBOX0_GMAIL_WRITE_DISABLED", "1")
     _, categories = alice
     run, *_ = _seed_run_with_mutations(db_session, categories)
 

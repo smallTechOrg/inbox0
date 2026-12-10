@@ -17,8 +17,8 @@ env:
 
 jobs:
   # tests/unit + tests/integration on PostgreSQL 17 (the production engine). The suite creates and drops its own
-  # inbox0_test_<hex> databases on the server named by AGENT_TEST_DATABASE_URL (tests/pg.py).
-  # Real-key rule: the real-LLM tests call router0 with the repository secret AGENT_LLM_API_KEY and FAIL (never skip)
+  # inbox0_test_<hex> databases on the server named by INBOX0_TEST_DATABASE_URL (tests/pg.py).
+  # Real-key rule: the real-LLM tests call router0 with the repository secret INBOX0_LLM_API_KEY (or the older AGENT_LLM_API_KEY) and FAIL (never skip)
   # without it. Live Gmail is never reached (test-isolation guard).
   tests-postgres:
     runs-on: ubuntu-latest
@@ -51,15 +51,15 @@ jobs:
       - run: uv sync --frozen --all-extras
       - name: alembic upgrade head on a fresh Postgres database
         env:
-          AGENT_DATABASE_URL: postgresql+psycopg://postgres:postgres@127.0.0.1:5432/postgres
+          INBOX0_DATABASE_URL: postgresql+psycopg://postgres:postgres@127.0.0.1:5432/postgres
         run: uv run alembic upgrade head && uv run alembic current
       - name: pytest tests/unit tests/integration (Postgres)
         env:
-          AGENT_TEST_DATABASE_URL: postgresql+psycopg://postgres:postgres@127.0.0.1:5432/postgres
-          AGENT_LLM_API_KEY: ${{ secrets.AGENT_LLM_API_KEY }}
+          INBOX0_TEST_DATABASE_URL: postgresql+psycopg://postgres:postgres@127.0.0.1:5432/postgres
+          INBOX0_LLM_API_KEY: ${{ secrets.INBOX0_LLM_API_KEY || secrets.AGENT_LLM_API_KEY }}
         run: |
           # A throwaway signing key per run (never a committed constant).
-          export AGENT_SECRET_KEY="$(openssl rand -hex 32)"
+          export INBOX0_SECRET_KEY="$(openssl rand -hex 32)"
           uv run pytest tests/unit tests/integration -q
 
   frontend-build:

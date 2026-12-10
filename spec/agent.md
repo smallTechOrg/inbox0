@@ -61,7 +61,7 @@ load_chunk → finalize                 # empty chunk
   `ClassifierView`s. Output: strict JSON list of `{thread_id, category, confidence,
   reason}`; unparseable entries → `needs_review` with reason "classifier output
   invalid", never a crash.
-- Provider: router0 only (`AGENT_LLM_MODEL`, default `claude-haiku-5-5`); router0 does the provider
+- Provider: router0 only (`INBOX0_LLM_MODEL`, default `claude-haiku-5-5`); router0 does the provider
   failover, 30s hard timeout; a router0 failure interrupts the run resumably (no client-side `fallback` event).
 
 ## Assembly
@@ -99,6 +99,6 @@ FastAPI background task and streams its events over SSE.
   `direction_hint`). Output strict JSON list `{thread_id, kind: invoice|receipt|proforma|quote|statement|other,
   confidence}`; `invoice`/`receipt` with confidence ≥ 0.5 → candidate (`tier=llm`); unparseable → treat that batch
   as `unscreened`, never a crash.
-- Provider: router0 (`AGENT_LLM_MODEL`, default `claude-haiku-5-5`), hard timeout; logged to `llm_calls` with
+- Provider: router0 (`INBOX0_LLM_MODEL`, default `claude-haiku-5-5`), hard timeout; logged to `llm_calls` with
   `purpose=invoice_finder`; a router0 failure degrades the tier to `unscreened` (account0 still filters).
 - The payload-spy test of Phase 1 is extended to this call.

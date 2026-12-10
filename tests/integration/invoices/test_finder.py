@@ -87,14 +87,15 @@ def test_find_returns_exactly_the_expected_candidates(fake_env, monkeypatch):
 
     # result shape (mcp-server.md)
     assert set(result) == {"find_id", "month", "window", "mailboxes", "candidates",
-                           "next_page_token", "url"}
+                           "next_page_token", "total", "truncated", "url"}
+    assert result["total"] == len(result["candidates"]) and result["truncated"] is False
     assert result["month"] == "2026-11" and result["next_page_token"] is None
     assert result["window"]["from"].startswith("2026-10-26T18:30:00")  # 27 Oct 00:00 IST
     assert result["window"]["to"].startswith("2026-12-15T18:30:00")  # 16 Dec 00:00 IST
     assert result["url"].endswith("/#invoices")
     assert set(result["candidates"][0]) == {
         "mailbox", "message_id", "thread_id", "date", "from", "to", "subject", "direction_hint",
-        "tier", "attachments", "body_candidate", "email_link"}
+        "tier", "attachments", "body_candidate", "email_link", "url"}
 
     # exactly ONE batched LLM call for the 3 leftovers (receipt, brochure, hostly)
     assert len(spy.prompts) == 1

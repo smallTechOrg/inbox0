@@ -187,7 +187,7 @@ def configure_logging(log_level: str | None = None, *, force: bool = False) -> N
     if _configured and not force:
         return
 
-    level_name = (log_level or os.getenv("AGENT_LOG_LEVEL") or "INFO").upper()
+    level_name = (log_level or os.getenv("INBOX0_LOG_LEVEL") or os.getenv("AGENT_LOG_LEVEL") or "INFO").upper()
     level = getattr(logging, level_name, logging.INFO)
 
     logging.basicConfig(format="%(message)s", stream=sys.stdout, level=level, force=True)

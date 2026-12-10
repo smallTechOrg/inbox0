@@ -4,10 +4,10 @@ zer0 ``spec/identity.md``:
 
 * :func:`verify_identity` — an ``X-Zer0-Identity`` JWT: RS256 via JWKS, ``iss``, ``aud`` (default ``inbox0``),
   ``exp``/``iat`` with 60 s skew, ``exp − iat`` ≤ 300 s, ``typ`` = ``zer0-identity``, ``tenant`` in
-  ``AGENT_ZER0_TENANTS`` (empty = any). Parses ``act`` and ``scope``. Roles and act-vs-caller are NOT checked
+  ``INBOX0_ZER0_TENANTS`` (empty = any). Parses ``act`` and ``scope``. Roles and act-vs-caller are NOT checked
   here: the MCP server does that per tool.
 * :func:`verify_id_token` — the sign-in ID token: same signature/time rules, ``aud`` = client id, ``nonce``,
-  ``email_verified``, ``exp − iat`` ≤ 600 s, ``tenant`` = ``AGENT_ZER0_TENANT`` when set.
+  ``email_verified``, ``exp − iat`` ≤ 600 s, ``tenant`` = ``INBOX0_ZER0_TENANT`` when set.
 
 Failures raise :class:`IdentityError` (``.reason`` is a plain sentence); Zer0 unreachable / not configured raises
 :class:`IssuerUnavailable`. Tokens are never logged.

@@ -7,7 +7,7 @@ import { hasSession, openDashboard } from '../helpers';
  * Phase 4 (cross-repo P13) signed-in dashboard — spec/ui.md §§9–11:
  * Mailboxes, Invoice finder, Invoice access log.
  *
- * Runs against the live stack: backend on :8001 with AGENT_GMAIL_FAKE_DIR
+ * Runs against the live stack: backend on :8001 with INBOX0_GMAIL_FAKE_DIR
  * fake mailboxes (tools@acme.test + admin@acme.test), frontend on :3000,
  * signed in via the ZI_SESSION cookie (tests/e2e/helpers.ts).
  *

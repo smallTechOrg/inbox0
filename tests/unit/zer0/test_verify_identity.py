@@ -109,7 +109,7 @@ def test_wrong_typ_is_refused(fake_zer0: FakeZer0):
 
 
 def test_tenant_not_allowed_is_refused(fake_zer0: FakeZer0, monkeypatch):
-    configure_env(monkeypatch, fake_zer0, AGENT_ZER0_TENANTS="smalltech, other")
+    configure_env(monkeypatch, fake_zer0, INBOX0_ZER0_TENANTS="smalltech, other")
     with pytest.raises(IdentityError, match="tenant"):
         verify_identity(fake_zer0.mint_identity(tenant="acme"))
     assert verify_identity(fake_zer0.mint_identity(tenant="smalltech")).tenant == "smalltech"
@@ -175,7 +175,7 @@ def test_issuer_down_is_issuer_unavailable(fake_zer0: FakeZer0):
 def test_no_issuer_configured_is_issuer_unavailable(monkeypatch):
     from config.settings import reset_settings
 
-    monkeypatch.setenv("AGENT_ZER0_ISSUER", "")
+    monkeypatch.setenv("INBOX0_ZER0_ISSUER", "")
     reset_settings()
     issuer_mod.reset_issuer_cache()
     with pytest.raises(IssuerUnavailable):

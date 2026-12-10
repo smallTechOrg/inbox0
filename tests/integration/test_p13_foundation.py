@@ -27,8 +27,8 @@ def test_health_reports_p13_config_presence_only(api_client, _isolated_db):
 def test_health_mcp_callers_and_zer0_follow_settings(api_client, monkeypatch):
     import config.settings as m
 
-    monkeypatch.setenv("AGENT_MCP_TOKEN_ACCOUNT0", "test-token-account0")
-    monkeypatch.setenv("AGENT_ZER0_ISSUER", "https://zer0.test.invalid")
+    monkeypatch.setenv("INBOX0_MCP_TOKEN_ACCOUNT0", "test-token-account0")
+    monkeypatch.setenv("INBOX0_ZER0_ISSUER", "https://zer0.test.invalid")
     m.reset_settings()
     data = envelope_ok(api_client.get("/api/health"))
     assert "account0" in data["mcp_callers"]
@@ -105,8 +105,8 @@ def test_fake_gmail_with_https_public_url_refuses_to_start(monkeypatch):
     import config.settings as m
     from api.app import create_app
 
-    monkeypatch.setenv("AGENT_GMAIL_FAKE_DIR", "/tmp/fake-gmail")
-    monkeypatch.setenv("AGENT_PUBLIC_URL", "https://inbox0.example.com")
+    monkeypatch.setenv("INBOX0_GMAIL_FAKE_DIR", "/tmp/fake-gmail")
+    monkeypatch.setenv("INBOX0_PUBLIC_URL", "https://inbox0.example.com")
     m.reset_settings()
-    with pytest.raises(m.FatalConfigError, match="AGENT_GMAIL_FAKE_DIR"):
+    with pytest.raises(m.FatalConfigError, match="INBOX0_GMAIL_FAKE_DIR"):
         create_app()

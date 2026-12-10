@@ -4,7 +4,7 @@ No mocks. These calls cost real tokens (kept small: ≤5 threads per batch) and
 prove the batched, schema-validated, privacy-bounded classification path the
 triage graph depends on, served by router0 only (no client-side failover).
 
-Without the router0 key (AGENT_LLM_API_KEY, or legacy INBOX0_LLM_API_KEY /
+Without the router0 key (INBOX0_LLM_API_KEY, or legacy AGENT_LLM_API_KEY /
 AGENT_ROUTER0_API_KEY) the module FAILS loudly — a skipped real-key test is not
 a pass.
 """
@@ -76,7 +76,7 @@ def _synthetic_views(count: int = 25) -> list[ClassifierView]:
 def settings():
     s = get_settings()
     if not s.has_llm_key:
-        pytest.fail("AGENT_LLM_API_KEY (router0) is not set in .env — real-key tests cannot run.")
+        pytest.fail("INBOX0_LLM_API_KEY (router0) is not set in .env — real-key tests cannot run.")
     return s
 
 

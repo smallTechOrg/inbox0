@@ -12,7 +12,7 @@ Tests mint tokens directly (``mint_identity`` / ``mint_id_token``) and drive the
 ``issue_code`` (or ``authorize(location)``, which parses inbox0's authorize redirect like Zer0 would).
 
 Use as a context manager (``with FakeZer0() as fake:``) or through the ``fake_zer0`` pytest fixture below, which also
-points ``AGENT_ZER0_*`` at it and resets the settings + issuer caches.
+points ``INBOX0_ZER0_*`` at it and resets the settings + issuer caches.
 """
 
 from __future__ import annotations
@@ -430,15 +430,15 @@ class FakeZer0:
 
 # ---------------------------------------------------------------------------- pytest fixture
 def configure_env(monkeypatch: pytest.MonkeyPatch, fake: FakeZer0, **extra: str) -> None:
-    """Point ``AGENT_ZER0_*`` at ``fake`` (plus any extra ``AGENT_*`` env) and reset the caches."""
+    """Point ``INBOX0_ZER0_*`` at ``fake`` (plus any extra ``INBOX0_*`` env) and reset the caches."""
     from config.settings import reset_settings
     from zer0.issuer import reset_issuer_cache
 
-    monkeypatch.setenv("AGENT_ZER0_ISSUER", fake.issuer)
-    monkeypatch.setenv("AGENT_ZER0_CLIENT_ID", CLIENT_ID)
-    monkeypatch.setenv("AGENT_ZER0_CLIENT_SECRET", CLIENT_SECRET)
+    monkeypatch.setenv("INBOX0_ZER0_ISSUER", fake.issuer)
+    monkeypatch.setenv("INBOX0_ZER0_CLIENT_ID", CLIENT_ID)
+    monkeypatch.setenv("INBOX0_ZER0_CLIENT_SECRET", CLIENT_SECRET)
     # Hermetic: a developer's .env allowlist must not leak into tests (env beats .env).
-    extra.setdefault("AGENT_ZER0_TENANTS", "")
+    extra.setdefault("INBOX0_ZER0_TENANTS", "")
     for key, value in extra.items():
         monkeypatch.setenv(key, value)
     reset_settings()
@@ -447,7 +447,7 @@ def configure_env(monkeypatch: pytest.MonkeyPatch, fake: FakeZer0, **extra: str)
 
 @pytest.fixture
 def fake_zer0(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeZer0]:
-    """A running :class:`FakeZer0` with ``AGENT_ZER0_ISSUER``/``CLIENT_ID``/``CLIENT_SECRET`` pointed at it."""
+    """A running :class:`FakeZer0` with ``INBOX0_ZER0_ISSUER``/``CLIENT_ID``/``CLIENT_SECRET`` pointed at it."""
     from config.settings import reset_settings
     from zer0.issuer import reset_issuer_cache
 

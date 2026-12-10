@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { api, LOGIN_URL } from '../lib/api'
+import { api } from '../lib/api'
 import type { Me } from '../lib/types'
 
 /**
@@ -139,7 +139,7 @@ export function Header({
             <strong>Reconnect Gmail to continue.</strong> Google revoked or expired the
             connection — nothing was lost, and nothing runs until you reconnect.
           </p>
-          <a href={reconnectUrl ?? LOGIN_URL} className="zi-btn zi-btn-primary no-underline">
+          <a href={reconnectUrl ?? '/#mailboxes'} className="zi-btn zi-btn-primary no-underline">
             Reconnect Gmail
           </a>
         </div>

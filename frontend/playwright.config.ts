@@ -32,8 +32,8 @@ export default defineConfig({
       stdout: 'pipe',
       stderr: 'pipe',
       env: {
-        AGENT_TEST_ISOLATION: '1',
-        AGENT_GMAIL_WRITE_DISABLED: '1',
+        INBOX0_TEST_ISOLATION: '1',
+        INBOX0_GMAIL_WRITE_DISABLED: '1',
       },
     },
     {

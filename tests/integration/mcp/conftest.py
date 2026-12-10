@@ -20,8 +20,8 @@ SCOPE = "inbox0:invoices.read"
 def mcp_env(monkeypatch, fake_zer0, db_session):  # noqa: F811
     from config.settings import reset_settings
 
-    monkeypatch.setenv("AGENT_MCP_TOKEN_ZER0", ZER0_TOKEN)
-    monkeypatch.setenv("AGENT_MCP_TOKEN_ACCOUNT0", ACCOUNT0_TOKEN)
+    monkeypatch.setenv("INBOX0_MCP_TOKEN_ZER0", ZER0_TOKEN)
+    monkeypatch.setenv("INBOX0_MCP_TOKEN_ACCOUNT0", ACCOUNT0_TOKEN)
     use_fake_gmail(monkeypatch)  # also resets settings
     reset_settings()
     install_stub_llm(monkeypatch)

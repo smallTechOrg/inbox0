@@ -4,8 +4,7 @@ import { APP_URL, assertPageIsStyled } from '../helpers';
 /**
  * Phase 4 (cross-repo P13) signed-out front door — spec/ui.md § Phase 4:
  * the honesty band gains the account0 sentence, and "Sign in with Google"
- * goes via Zer0 exactly when the backend reports `zer0_issuer_configured`
- * (same look, plus the caption). Runs anonymously; no session needed.
+ * always goes via Zer0. Runs anonymously; no session needed.
  */
 
 const ACCOUNT0_SENTENCE =
@@ -22,22 +21,11 @@ test.describe('P13 signed-out front door', () => {
     expect(text).toBe(ACCOUNT0_SENTENCE.replace(/[’']/g, "'"));
   });
 
-  test('the sign-in button routes via Zer0 exactly when the backend has Zer0 configured', async ({
-    page,
-    request,
-  }) => {
-    const health = await request.get('/api/health');
-    expect(health.ok(), 'GET /api/health must answer through the frontend proxy').toBeTruthy();
-    const body = (await health.json()) as { data?: { zer0_issuer_configured?: boolean } };
-    const viaZer0 = body.data?.zer0_issuer_configured === true;
-
+  test('the sign-in button always routes via Zer0 (the only sign-in)', async ({ page }) => {
     await page.goto(APP_URL, { waitUntil: 'domcontentloaded' });
     const signIn = page.getByRole('link', { name: /sign in with google/i });
     await expect(signIn).toBeVisible();
-    await expect(signIn).toHaveAttribute('href', viaZer0 ? '/auth/zer0/login' : '/auth/google/login');
-
-    const caption = page.getByText('One Google sign-in for all smallTech agents', { exact: true });
-    if (viaZer0) await expect(caption).toBeVisible();
-    else await expect(caption).toHaveCount(0);
+    await expect(signIn).toHaveAttribute('href', '/auth/zer0/login');
+    await expect(page.getByText('One Google sign-in for all smallTech agents', { exact: true })).toBeVisible();
   });
 });

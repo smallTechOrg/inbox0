@@ -103,13 +103,32 @@ def _opt_int(args: dict[str, Any], key: str) -> int | None:
     return value
 
 
+#: Agent standard § MCP: list tools take ``limit`` (default 20, maximum 50) and answer ``total`` + ``truncated``.
+DEFAULT_LIMIT = 20
+MAX_LIMIT = 50
+LIMIT_SCHEMA = {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT, "default": DEFAULT_LIMIT,
+                "description": f"Most items to return (default {DEFAULT_LIMIT}, max {MAX_LIMIT})"}
+FROM_SCHEMA = {"type": "string", "description": "ISO 8601 date (YYYY-MM-DD) or date-time; inclusive"}
+TO_SCHEMA = {"type": "string", "description": "ISO 8601 date (YYYY-MM-DD) or date-time; exclusive"}
+
+
+def _limit(args: dict[str, Any]) -> int:
+    value = args.get("limit")
+    if value is None:
+        return DEFAULT_LIMIT
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= MAX_LIMIT:
+        raise ToolError(f"limit must be a whole number from 1 to {MAX_LIMIT}")
+    return value
+
+
 # ---------------------------------------------------------------------------- list_mailboxes
 def _list_mailboxes(db: "Session", ctx: CallContext, args: dict[str, Any]) -> dict[str, Any]:
     from channels.gmail.store import list_user_mailboxes
 
     url = f"{public_url()}/#mailboxes"
+    limit = _limit(args)
     if ctx.user is None:
-        return {"mailboxes": [], "url": url, "message": sign_in_message()}
+        return {"mailboxes": [], "total": 0, "truncated": False, "url": url, "message": sign_in_message()}
     rows = list_user_mailboxes(db, ctx.user.id)
     out: dict[str, Any] = {
         "mailboxes": [
@@ -119,9 +138,12 @@ def _list_mailboxes(db: "Session", ctx: CallContext, args: dict[str, Any]) -> di
                 "status": row.status,
                 "connected_at": _iso(row.connected_at),
                 "last_used_at": _iso(row.last_used_at),
+                "url": url,
             }
-            for row in rows
+            for row in rows[:limit]
         ],
+        "total": len(rows),
+        "truncated": len(rows) > limit,
         "url": url,
     }
     if not rows:
@@ -134,11 +156,18 @@ def _find_invoices(db: "Session", ctx: CallContext, args: dict[str, Any]) -> dic
     from channels.gmail.store import list_user_mailboxes
     from invoices.finder import FinderInputError, find_invoices
 
-    month = args.get("month")
-    if not isinstance(month, str) or not month.strip():
-        raise ToolError("month is required (YYYY-MM)")
-    month = month.strip()
-    kwargs: dict[str, Any] = {}
+    # Agent standard: ``from``/``to`` (to exclusive). ``month`` (+ days_before/days_after) stays accepted.
+    date_from, date_to = _opt_str(args, "from"), _opt_str(args, "to")
+    month = _opt_str(args, "month")
+    if date_from is None and date_to is None and month is None:
+        raise ToolError("from and to are required (ISO dates, to exclusive), or month (YYYY-MM)")
+    if (date_from is None) != (date_to is None):
+        raise ToolError("give both from and to (ISO dates, to exclusive)")
+    kwargs: dict[str, Any] = {"limit": _limit(args)}
+    if date_from is not None:
+        kwargs["date_from"], kwargs["date_to"] = date_from, date_to
+    else:
+        kwargs["month"] = month
     for key in ("days_before", "days_after"):
         value = _opt_int(args, key)
         if value is not None:
@@ -161,6 +190,8 @@ def _find_invoices(db: "Session", ctx: CallContext, args: dict[str, Any]) -> dic
             "mailboxes": [],
             "candidates": [],
             "next_page_token": None,
+            "total": 0,
+            "truncated": False,
             "url": f"{public_url()}/#invoices",
             "message": sign_in_message(),
         }
@@ -168,7 +199,6 @@ def _find_invoices(db: "Session", ctx: CallContext, args: dict[str, Any]) -> dic
         result = find_invoices(
             db,
             ctx.user.id,
-            month=month,
             page_token=page_token,
             caller=ctx.caller,
             act_sub=ctx.act_sub,
@@ -269,10 +299,12 @@ def _search_mail(db: "Session", ctx: CallContext, args: dict[str, Any]) -> dict[
     url = f"{public_url()}/#mail-access"
     if ctx.user is None:
         return {"query": args.get("query"), "mailboxes": [], "messages": [], "next_page_token": None,
-                "url": url, "message": sign_in_message()}
+                "total": 0, "truncated": False, "url": url, "message": sign_in_message()}
     try:
         result = search_mail(db, ctx.user.id, query=args.get("query"), mailboxes=args.get("mailboxes"),
                              max_results=args.get("max_results"), page_token=args.get("page_token"),
+                             limit=args.get("limit"), date_from=args.get("from"), date_to=args.get("to"),
+                             timezone=args.get("timezone") or "Asia/Kolkata",
                              caller=ctx.caller, act_sub=ctx.act_sub)
     except MailAccessRefused as exc:  # already audited
         raise ToolError(exc.reason) from None
@@ -288,11 +320,16 @@ def _read_mail(db: "Session", ctx: CallContext, args: dict[str, Any]) -> dict[st
 
     if ctx.user is None:
         raise ToolError(sign_in_message())
+    from invoices.finder import email_link
+
     try:
-        return read_mail(db, ctx.user.id, mailbox=args.get("mailbox"), message_id=args.get("message_id"),
-                         max_chars=args.get("max_chars"), caller=ctx.caller, act_sub=ctx.act_sub)
+        result = read_mail(db, ctx.user.id, mailbox=args.get("mailbox"), message_id=args.get("message_id"),
+                           max_chars=args.get("max_chars"), caller=ctx.caller, act_sub=ctx.act_sub)
     except MailAccessRefused as exc:  # already audited
         raise ToolError(exc.reason) from None
+    if isinstance(result, dict) and result.get("mailbox") and not result.get("url"):
+        result["url"] = email_link(result["mailbox"], result.get("thread_id") or result.get("message_id") or "")
+    return result
 
 
 # ---------------------------------------------------------------------------- registry
@@ -303,21 +340,26 @@ TOOLS: list[Tool] = [
             "List the asking person's mailboxes connected to inbox0 (address, purpose primary/invoices, status, "
             "connected_at, last_used_at) and the dashboard link to connect more."
         ),
-        input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+        input_schema={"type": "object", "properties": {"limit": LIMIT_SCHEMA}, "additionalProperties": False},
         run=_list_mailboxes,
     ),
     Tool(
         name="find_invoices",
         description=(
-            "Find the asking person's invoice and receipt emails for one month across their connected mailboxes "
-            "(metadata only: sender, subject, date, attachment names; never bodies or file contents). The search "
-            "window is the month widened by days_before/days_after. Results are paged: pass next_page_token back "
-            "as page_token."
+            "Find the asking person's invoice and receipt emails in a date window (from/to, to exclusive, at most 92 "
+            "days) across their connected mailboxes (metadata only: sender, subject, date, attachment names; never "
+            "bodies or file contents). Instead of from/to, month (YYYY-MM) searches that month widened by "
+            "days_before/days_after. Up to limit candidates per call; total is all matches, truncated=true means "
+            "more: pass next_page_token back as page_token."
         ),
         input_schema={
             "type": "object",
             "properties": {
-                "month": {"type": "string", "pattern": r"^\d{4}-\d{2}$", "description": "YYYY-MM"},
+                "from": FROM_SCHEMA,
+                "to": TO_SCHEMA,
+                "limit": LIMIT_SCHEMA,
+                "month": {"type": "string", "pattern": r"^\d{4}-\d{2}$",
+                          "description": "YYYY-MM (alternative to from/to)"},
                 "days_before": {"type": "integer", "minimum": 0, "maximum": 31, "default": 5},
                 "days_after": {"type": "integer", "minimum": 0, "maximum": 31, "default": 15},
                 "timezone": {"type": "string", "default": "Asia/Kolkata", "description": "IANA time zone"},
@@ -328,7 +370,6 @@ TOOLS: list[Tool] = [
                 },
                 "page_token": {"type": "string", "description": "next_page_token from a previous call"},
             },
-            "required": ["month"],
             "additionalProperties": False,
         },
         run=_find_invoices,
@@ -360,8 +401,9 @@ TOOLS: list[Tool] = [
             "Search the asking person's connected mailboxes (all mail incl. archived and Sent; never Spam/Trash) "
             "with Gmail search syntax, e.g. 'from:billing@aws.com after:2026/11/01 has:attachment' or "
             "'subject:(offer letter)'. Returns metadata only (mailbox, message_id, date, from, to, subject, "
-            "snippet, labels, attachment names) newest first, up to max_results per mailbox. Pass "
-            "next_page_token back as page_token (with the same query) for more. Use read_mail for an email's text."
+            "snippet, labels, attachment names, url) newest first, up to limit per page; from/to narrow the dates "
+            "(to exclusive). total is Gmail's estimate of all matches; truncated=true means more: pass "
+            "next_page_token back as page_token (with the same query and dates). Use read_mail for an email's text."
         ),
         input_schema={
             "type": "object",
@@ -370,8 +412,13 @@ TOOLS: list[Tool] = [
                           "description": "Gmail search query (same syntax as the Gmail search box)"},
                 "mailboxes": {"type": "array", "items": {"type": "string"},
                               "description": "Mailbox addresses to search (default: all connected)"},
-                "max_results": {"type": "integer", "minimum": 1, "maximum": 25, "default": 10,
-                                "description": "Results per mailbox per page"},
+                "from": FROM_SCHEMA,
+                "to": TO_SCHEMA,
+                "timezone": {"type": "string", "default": "Asia/Kolkata",
+                             "description": "IANA time zone for from/to given as dates"},
+                "limit": LIMIT_SCHEMA,
+                "max_results": {"type": "integer", "minimum": 1, "maximum": 25,
+                                "description": "Deprecated: results per mailbox per page (use limit)"},
                 "page_token": {"type": "string", "description": "next_page_token from a previous call"},
             },
             "required": ["query"],

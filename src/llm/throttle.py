@@ -7,7 +7,7 @@ N x the intended rate.
 
 The hard ceiling is 490 req/min (kept from the earlier provider account limit); the
 default target is 350 for headroom,
-configurable via ``AGENT_LLM_MAX_RPM``. Refill is continuous (never a fixed window), so
+configurable via ``INBOX0_LLM_MAX_RPM``. Refill is continuous (never a fixed window), so
 there is no burst at a minute boundary. A caller that has to wait simply waits: waiting
 is never a failure, never a retry, and a request is never dropped.
 """
@@ -32,8 +32,10 @@ _configured_rpm: int | None = None
 
 
 def max_rpm() -> int:
-    """The active ceiling: ``AGENT_LLM_MAX_RPM``, clamped to the account ceiling."""
-    raw = os.getenv("AGENT_LLM_MAX_RPM", "")
+    """The active ceiling: ``INBOX0_LLM_MAX_RPM``, clamped to the account ceiling."""
+    from config.settings import env_setting
+
+    raw = env_setting("LLM_MAX_RPM")
     try:
         value = int(float(raw))
     except (TypeError, ValueError):

@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 @pytest.fixture
 def alembic_db(fresh_db_url, monkeypatch):
     url = fresh_db_url
-    monkeypatch.setenv("AGENT_DATABASE_URL", url)
+    monkeypatch.setenv("INBOX0_DATABASE_URL", url)
     import config.settings as settings_module
 
     settings_module.reset_settings()

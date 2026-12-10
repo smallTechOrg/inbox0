@@ -412,8 +412,8 @@ def test_disconnect_other_users_mailbox_is_404(auth_client, google, db_session):
 def test_connect_without_google_config_is_422(auth_client, monkeypatch):
     import config.settings as m
 
-    monkeypatch.setenv("AGENT_GOOGLE_CLIENT_ID", "")
-    monkeypatch.setenv("AGENT_GOOGLE_CLIENT_SECRET", "")
+    monkeypatch.setenv("INBOX0_GOOGLE_CLIENT_ID", "")
+    monkeypatch.setenv("INBOX0_GOOGLE_CLIENT_SECRET", "")
     m.reset_settings()
     response = auth_client.get(
         "/api/mailboxes/connect", params={"purpose": "invoices"}, follow_redirects=False

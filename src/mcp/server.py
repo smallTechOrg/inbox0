@@ -6,7 +6,7 @@ Streamable HTTP, stateless, JSON responses only (no SSE, no session id), no batc
 Auth, in this order:
 
 1. **Bearer → caller.** ``Authorization: Bearer <token>`` is compared in constant time against every NON-EMPTY
-   per-caller token (``AGENT_MCP_TOKEN_ZER0`` → ``zer0``, ``AGENT_MCP_TOKEN_ACCOUNT0`` → ``account0``). Missing or
+   per-caller token (``INBOX0_MCP_TOKEN_ZER0`` → ``zer0``, ``INBOX0_MCP_TOKEN_ACCOUNT0`` → ``account0``). Missing or
    unknown → HTTP 401 with a JSON-RPC error. A caller whose token setting is empty cannot call.
 2. **Identity on every tools/call** (no legacy mode): ``X-Zer0-Identity`` verified by
    :func:`zer0.tokens.verify_identity` (contract A + v1.1).

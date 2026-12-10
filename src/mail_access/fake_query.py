@@ -1,8 +1,8 @@
-"""A small Gmail-query matcher for the FAKE mailbox only (``AGENT_GMAIL_FAKE_DIR``; tests/gates).
+"""A small Gmail-query matcher for the FAKE mailbox only (``INBOX0_GMAIL_FAKE_DIR``; tests/gates).
 
 Real Gmail evaluates ``q`` itself. This approximates the operators Zer0 uses most so the fake answers like
 Gmail would: ``from:`` ``to:`` ``subject:`` ``label:`` ``in:`` (inbox/sent/anywhere) ``has:attachment``
-``filename:`` ``after:``/``before:`` (``YYYY/MM/DD``), ``-`` negation, ``"quoted phrases"`` and bare words
+``filename:`` ``after:``/``before:`` (``YYYY/MM/DD`` or epoch seconds), ``-`` negation, ``"quoted phrases"`` and bare words
 (matched case-insensitively against from/to/subject/snippet). Terms are ANDed; ``OR`` is not supported.
 """
 
@@ -24,6 +24,8 @@ def _terms(query: str) -> list[str]:
 
 
 def _date(value: str) -> datetime | None:
+    if value.isdigit():  # Gmail also takes epoch seconds: after:1730419200
+        return datetime.fromtimestamp(int(value), tz=timezone.utc)
     m = re.fullmatch(r"(\d{4})[/-](\d{1,2})[/-](\d{1,2})", value)
     if not m:
         return None

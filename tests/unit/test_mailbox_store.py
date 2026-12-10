@@ -21,9 +21,9 @@ BOB = "test-user-mbx-bob"
 def users(db_session, monkeypatch):
     from db import models
 
-    monkeypatch.setenv("AGENT_SECRET_KEY", "unit-test-secret-for-mailboxes")
-    monkeypatch.setenv("AGENT_GOOGLE_CLIENT_ID", "test-client.apps.googleusercontent.com")
-    monkeypatch.setenv("AGENT_GOOGLE_CLIENT_SECRET", "test-client-secret")
+    monkeypatch.setenv("INBOX0_SECRET_KEY", "unit-test-secret-for-mailboxes")
+    monkeypatch.setenv("INBOX0_GOOGLE_CLIENT_ID", "test-client.apps.googleusercontent.com")
+    monkeypatch.setenv("INBOX0_GOOGLE_CLIENT_SECRET", "test-client-secret")
     import config.settings as m
 
     m.reset_settings()

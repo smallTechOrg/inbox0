@@ -44,7 +44,8 @@ def test_tools_list_has_exactly_the_read_only_tools_unfiltered(client):
             assert tool["inputSchema"]["type"] == "object"
             assert tool["description"]
     by_name = {t["name"]: t for t in tools}
-    assert by_name["find_invoices"]["inputSchema"]["required"] == ["month"]
+    assert "required" not in by_name["find_invoices"]["inputSchema"]
+    assert {"from", "to", "limit"} <= set(by_name["find_invoices"]["inputSchema"]["properties"])
     assert set(by_name["get_invoice_document"]["inputSchema"]["properties"]) == {
         "mailbox", "message_id", "attachment_id", "body"}
 
@@ -92,13 +93,13 @@ def test_unknown_bearer_is_401(client, header):
 def test_caller_with_empty_token_setting_cannot_call(client, monkeypatch):
     from config.settings import reset_settings
 
-    monkeypatch.setenv("AGENT_MCP_TOKEN_ACCOUNT0", "")
+    monkeypatch.setenv("INBOX0_MCP_TOKEN_ACCOUNT0", "")
     reset_settings()
     assert rpc(client, "ping", bearer=ACCOUNT0_TOKEN).status_code == 401
     assert rpc(client, "ping", bearer="").status_code == 401
     assert rpc(client, "ping", bearer=ZER0_TOKEN).status_code == 200  # the other caller still works
 
-    monkeypatch.setenv("AGENT_MCP_TOKEN_ZER0", "   ")
+    monkeypatch.setenv("INBOX0_MCP_TOKEN_ZER0", "   ")
     reset_settings()
     assert rpc(client, "ping", bearer=ZER0_TOKEN).status_code == 401
     assert rpc(client, "ping", bearer="   ").status_code == 401

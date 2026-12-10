@@ -344,7 +344,7 @@ def _real_candidate(db, *, body_candidate=False):
 def test_real_gmail_attachment_resolves_fresh_attachment_id(monkeypatch, db_session):
     import invoices.documents as documents
 
-    monkeypatch.setenv("AGENT_GMAIL_FAKE_DIR", "")
+    monkeypatch.setenv("INBOX0_GMAIL_FAKE_DIR", "")
     _real_candidate(db_session)
     pdf = b"%PDF-1.4 real gmail bytes " + MARKER
     service = _ScriptedGmail(
@@ -363,7 +363,7 @@ def test_real_gmail_attachment_resolves_fresh_attachment_id(monkeypatch, db_sess
 def test_real_gmail_body_with_inline_cid_image(monkeypatch, db_session):
     import invoices.documents as documents
 
-    monkeypatch.setenv("AGENT_GMAIL_FAKE_DIR", "")
+    monkeypatch.setenv("INBOX0_GMAIL_FAKE_DIR", "")
     _real_candidate(db_session, body_candidate=True)
     html = '<p>Paid INR 777.00</p><img src="cid:logo123">'
     png = (FIXTURE_DIR / ADMIN / "cleaning-bill-nov.png").read_bytes()
@@ -390,7 +390,7 @@ def test_real_gmail_needs_reconnect_is_error_outcome(monkeypatch, db_session):
     from invoices.documents import DocumentFetchError
     from invoices.mail_source import MailSourceError
 
-    monkeypatch.setenv("AGENT_GMAIL_FAKE_DIR", "")
+    monkeypatch.setenv("INBOX0_GMAIL_FAKE_DIR", "")
     _real_candidate(db_session)
 
     def reauth(db, account):

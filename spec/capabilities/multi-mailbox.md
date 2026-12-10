@@ -10,7 +10,7 @@ Part of the GST invoice pack (cross-repo P13; master plan: account0 `spec/roadma
 ## Inputs
 | Input | Type | Source | Required |
 |---|---|---|---|
-| Signed-in person (tenant + Zer0 `sub`) | session | [zer0-signin](zer0-signin.md) (or the legacy Google sign-in) | yes |
+| Signed-in person (tenant + Zer0 `sub`) | session | [zer0-signin](zer0-signin.md) | yes |
 | Purpose | `primary` (triage: read + labels) or `invoices` (read-only) | "Connect mailbox" button | yes |
 | Google consent code | string | Google redirect | yes |
 

@@ -43,7 +43,7 @@ class TestSignedOut:
         response = api_client.get("/api/health")
         assert response.status_code == 200
         text = response.text
-        for var in ("AGENT_LLM_API_KEY", "INBOX0_LLM_API_KEY", "AGENT_ROUTER0_API_KEY", "AGENT_GOOGLE_CLIENT_SECRET", "AGENT_SECRET_KEY"):
+        for var in ("INBOX0_LLM_API_KEY", "AGENT_LLM_API_KEY", "AGENT_ROUTER0_API_KEY", "INBOX0_GOOGLE_CLIENT_SECRET", "INBOX0_SECRET_KEY"):
             value = os.environ.get(var)
             if value:
                 assert value not in text, f"/api/health leaked {var}"

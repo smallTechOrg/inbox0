@@ -193,7 +193,7 @@ dashboard, and serve `list_mailboxes` / `find_invoices` / `get_invoice_document`
 | `finder` | `src/invoices/{finder,tiers,search_query}.py`, `src/prompts/invoice_candidate.md`, `src/api/invoices.py` | `db-0003`, `fake-gmail` (adapter interface) |
 | `documents` | `src/invoices/{documents,render}.py`, `tests/unit/invoices/test_no_persistence.py`, import-lint test | `finder` (candidate table contract only) |
 | `mcp` | `src/mcp/{server,tools}.py`, `tests/integration/mcp/` | `zer0-identity` (verifier interface), `finder`/`documents` (function signatures) |
-| `llm-router0` | `src/llm/` (router0 only, `AGENT_LLM_*`, `routed_provider`, `purpose`), `src/config/settings.py` LLM fields | — |
+| `llm-router0` | `src/llm/` (router0 only, `INBOX0_LLM_*`, `routed_provider`, `purpose`), `src/config/settings.py` LLM fields | — |
 | `frontend-p4` | `frontend/src/app/` + `frontend/src/components/` sections 9–11, sign-in button, `tests/e2e/p13/` | API contract (api.md) |
 | `gate-p13` | `scripts/gate-p13.sh`, `tests/integration/p13/test_router0_live.py`, `tests/live/test_invoice_finder_live.py` | contracts only |
 
@@ -216,8 +216,7 @@ pytest tests/live/test_invoice_finder_live.py -q` — runs `find_invoices` for l
 (read-only), asserts every connected mailbox reports `searched=true` without error and ≥ 1 candidate overall, and
 prints the per-mailbox counts; it fetches no document.
 
-**How the user tests it:** run inbox0 with `AGENT_ZER0_*` pointing at a local Zer0 (or leave them unset to use the
-legacy Google sign-in) → open http://localhost:3000 → Sign in → **Mailboxes** → **Connect another mailbox (for
+**How the user tests it:** run inbox0 with `INBOX0_ZER0_*` pointing at a local Zer0  → open http://localhost:3000 → Sign in → **Mailboxes** → **Connect another mailbox (for
 invoices)** → pick tools@smalltech.in, consent → repeat for admin@smalltech.in → **Invoice finder** → November 2026 →
 **Find invoices**: per-mailbox counts and a table incl. sent sales invoices. **Invoice access log** stays empty until
 account0 collects (cross-repo P14).
@@ -225,13 +224,13 @@ account0 collects (cross-repo P14).
 ### Phase 5 — Hosted on Cloud Run with Postgres (cross-repo P15)
 
 **Goal:** inbox0 at https://inbox0.smalltech.in on Cloud Run + Cloud SQL, signed in via production Zer0, MCP
-registered in Zer0. Slices: `postgres` (`AGENT_DATABASE_URL`, psycopg dep, `scripts/sqlite_to_postgres.py`, tests
-on Postgres via `AGENT_TEST_DATABASE_URL`), `deploy` (`Dockerfile` with Pango, `deploy/deploy.sh`,
+registered in Zer0. Slices: `postgres` (`INBOX0_DATABASE_URL`, psycopg dep, `scripts/sqlite_to_postgres.py`, tests
+on Postgres via `INBOX0_TEST_DATABASE_URL`), `deploy` (`Dockerfile` with Pango, `deploy/deploy.sh`,
 `.github/workflows/{ci,deploy}.yml`, `deploy/start.sh`), infra (`product_inbox0.tf` etc., owned by the account0
 master plan's `infra` slice).
 
 **Gate:** `./scripts/gate-p15.sh` = `uv run alembic upgrade head` against a fresh local Postgres database
-(`AGENT_TEST_DATABASE_URL`) → `uv run pytest tests/unit tests/integration -q` on Postgres → `docker build .` → after
+(`INBOX0_TEST_DATABASE_URL`) → `uv run pytest tests/unit tests/integration -q` on Postgres → `docker build .` → after
 deploy `./scripts/smoke-hosted.sh https://inbox0.smalltech.in` (`/api/health` ok with `db=postgresql`, `POST /mcp`
 without bearer → 401, `/auth/zer0/login` → 302 to the production Zer0).
 

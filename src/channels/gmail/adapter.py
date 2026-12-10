@@ -631,7 +631,7 @@ def _extract_text(thread: dict) -> str:
 
 
 # ---------------------------------------------------------------------------
-# FakeGmailAdapter — tests/gates only (AGENT_GMAIL_FAKE_DIR)
+# FakeGmailAdapter — tests/gates only (INBOX0_GMAIL_FAKE_DIR)
 # ---------------------------------------------------------------------------
 
 
@@ -644,7 +644,7 @@ class FakeGmailAdapter:
             subject, snippet, html?, text?, attachments: [{part_id, filename, mime, file}]}
 
     with ``file`` relative to ``<dir>/<mailbox>/``. Used only when
-    ``AGENT_GMAIL_FAKE_DIR`` is set (``invoices.mail_source.mail_source_for``);
+    ``INBOX0_GMAIL_FAKE_DIR`` is set (``invoices.mail_source.mail_source_for``);
     the app refuses to boot with it on an https public URL.
 
     Metadata and content are separate on purpose: :meth:`message_metadata`
@@ -673,7 +673,7 @@ class FakeGmailAdapter:
 
         root = get_settings().gmail_fake_dir.strip()
         if not root:
-            raise ChannelError("AGENT_GMAIL_FAKE_DIR is not set — the fake Gmail is disabled")
+            raise ChannelError("INBOX0_GMAIL_FAKE_DIR is not set — the fake Gmail is disabled")
         return cls(root, mailbox)
 
     def exists(self) -> bool:

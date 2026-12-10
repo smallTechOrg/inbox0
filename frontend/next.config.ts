@@ -3,7 +3,7 @@ import type { NextConfig } from 'next'
 /**
  * The dashboard runs on :3000 (`pnpm --dir frontend dev`) and the FastAPI
  * backend on :8001 (spec/roadmap.md "How the user tests it"). Every `/api`,
- * `/auth` and `/mcp` path is proxied so the browser stays same-origin — the session
+ * `/auth`, `/mcp` and `/health` path is proxied so the browser stays same-origin — the session
  * cookie and the SSE feed both ride the proxy with zero CORS configuration.
  *
  * `API_ORIGIN` (default http://localhost:8001) is the backend the proxy targets. Rewrites are
@@ -28,6 +28,8 @@ const config: NextConfig = {
       // Phase 4: the MCP endpoint rides the same origin (hosted single-origin deploys).
       { source: '/mcp', destination: `${API_ORIGIN}/mcp` },
       { source: '/mcp/:path*', destination: `${API_ORIGIN}/mcp/:path*` },
+      // smallTech agent standard § Health: public GET /health {status, version}.
+      { source: '/health', destination: `${API_ORIGIN}/health` },
     ]
   },
 }

@@ -26,8 +26,8 @@ from tests.gmail_slice_fakes import FakeGmailService, make_thread
 def _exercise_the_real_write_path(monkeypatch):
     """These tests drive the write path against FakeGmailService (never live
     Gmail), so clear BOTH isolation flags — conftest exports
-    AGENT_TEST_ISOLATION=1 globally, which gmail_writes_disabled() honours."""
-    monkeypatch.delenv("AGENT_TEST_ISOLATION", raising=False)
+    INBOX0_TEST_ISOLATION=1 globally, which gmail_writes_disabled() honours."""
+    monkeypatch.delenv("INBOX0_TEST_ISOLATION", raising=False)
     monkeypatch.delenv(WRITE_DISABLED_ENV, raising=False)
 
 
