@@ -4,8 +4,7 @@ No mocks. These calls cost real tokens (kept small: ≤5 threads per batch) and
 prove the batched, schema-validated, privacy-bounded classification path the
 triage graph depends on, served by router0 only (no client-side failover).
 
-Without the router0 key (INBOX0_LLM_API_KEY, or legacy AGENT_LLM_API_KEY /
-AGENT_ROUTER0_API_KEY) the module FAILS loudly — a skipped real-key test is not
+Without the router0 key (INBOX0_LLM_API_KEY) the module FAILS loudly — a skipped real-key test is not
 a pass.
 """
 

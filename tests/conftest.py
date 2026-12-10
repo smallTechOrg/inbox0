@@ -286,8 +286,7 @@ def _no_real_gmail_write(monkeypatch):
 def _require_llm_key():
     """Real-LLM tests fail loudly — never silently skip — without the router0 key.
 
-    Presence-only: ``Settings.has_llm_key`` resolves ``INBOX0_LLM_API_KEY`` (or the
-    legacy ``INBOX0_LLM_API_KEY`` / ``AGENT_ROUTER0_API_KEY``) from env/.env.
+    Presence-only: ``Settings.has_llm_key`` resolves ``INBOX0_LLM_API_KEY`` from env/.env.
     """
     from config.settings import get_settings
 

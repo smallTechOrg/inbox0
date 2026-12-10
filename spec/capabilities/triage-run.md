@@ -21,7 +21,7 @@ On manual trigger, classifies one chunk of up-to-50 (Phase 2: 100) undecided INB
 | System | Operation | On Failure |
 |---|---|---|
 | NVIDIA NIM | batched classification | 30s hard timeout / 429 / error → automatic router0 fallback for the batch; retry NVIDIA next batch |
-| router0 (gateway) | fallback classification (only when `AGENT_ROUTER0_API_KEY` is set) | run interrupts with plain-English reason; resumable |
+| router0 (gateway) | fallback classification (only when `INBOX0_LLM_API_KEY` is set) | run interrupts with plain-English reason; resumable |
 | Gmail API | thread list (metadata), label add/remove | reconnect banner or interrupt-with-reason; resumable |
 
 ## Business Rules

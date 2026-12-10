@@ -106,7 +106,7 @@ same `INBOX0_SECRET_KEY`: the copied refresh tokens are encrypted with it.
 
 ### 3. Configure `.env`
 
-Every setting is `INBOX0_<NAME>`; the old `AGENT_<NAME>` names are still read for one release. Sign-in is only
+Every setting is `INBOX0_<NAME>` (the old `AGENT_<NAME>` names are no longer read). Sign-in is only
 through Zer0 (`INBOX0_ZER0_*`); with no issuer the server starts only on a developer machine (`INBOX0_PUBLIC_URL`
 on `http://localhost`, not on Cloud Run). Public health: `GET /health` → `{"status":"ok","version":"<sha>"}`
 (503 `error` when the database is down); `GET /api/health` keeps its detailed shape.
@@ -123,7 +123,7 @@ Then fill it in. `.env` is git-ignored and **must never be committed**.
 | `INBOX0_DB_HOST`, `INBOX0_DB_PORT`, `INBOX0_DB_NAME`, `INBOX0_DB_USER`, `INBOX0_DB_PASSWORD`, `INBOX0_DB_SSLMODE` | hosted only: parts of the Cloud SQL URL (password URL-quoted; from Secret Manager) |
 | `INBOX0_TEST_DATABASE_URL` | tests only: a Postgres server the suite creates/drops its throwaway `inbox0_test_<hex>` databases on |
 | `INBOX0_GMAIL_READ_ONLY` | `true` = mailboxes connect with `gmail.readonly` only and no Gmail write is ever made (hosted default) |
-| `INBOX0_LLM_API_KEY` | your router0 token (legacy `AGENT_LLM_API_KEY` / `AGENT_ROUTER0_API_KEY` still read) |
+| `INBOX0_LLM_API_KEY` | your router0 token |
 | `INBOX0_LLM_BASE_URL` | `https://api.router0.smalltech.in/v1` |
 | `INBOX0_LLM_MODEL` | `claude-haiku-5-5` |
 | `INBOX0_GOOGLE_CLIENT_ID` | from step 2 |

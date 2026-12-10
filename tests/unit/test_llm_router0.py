@@ -179,34 +179,16 @@ def test_defaults_are_router0_and_claude_haiku(monkeypatch):
     assert s.has_llm_key is False
 
 
-def test_new_names_win_over_legacy_names(monkeypatch):
+def test_old_agent_llm_names_are_ignored(monkeypatch):
     s = _settings(
         monkeypatch,
-        INBOX0_LLM_API_KEY="new-key",
+        AGENT_LLM_API_KEY="old-key",
         AGENT_ROUTER0_API_KEY="old-key",
-        INBOX0_LLM_BASE_URL="https://new.example/v1",
         AGENT_ROUTER0_BASE_URL="https://old.example/v1",
-        INBOX0_LLM_MODEL="new-model",
         AGENT_ROUTER0_FALLBACK_MODEL="old-model",
     )
-    assert (s.llm_api_key, s.llm_base_url, s.llm_model) == (
-        "new-key", "https://new.example/v1", "new-model"
-    )
-
-
-def test_legacy_names_fill_in_even_when_an_earlier_alias_is_empty(monkeypatch):
-    s = _settings(
-        monkeypatch,
-        INBOX0_LLM_API_KEY="",
-        AGENT_LLM_API_KEY="",
-        AGENT_ROUTER0_API_KEY="legacy-key",
-        AGENT_ROUTER0_BASE_URL="https://legacy.example/v1",
-        AGENT_ROUTER0_FALLBACK_MODEL="legacy-model",
-    )
-    assert s.has_llm_key
-    assert s.llm_api_key == "legacy-key"
-    assert s.llm_base_url == "https://legacy.example/v1"
-    assert s.llm_model == "legacy-model"
+    assert not s.has_llm_key
+    assert (s.llm_base_url, s.llm_model) == ("https://api.router0.smalltech.in/v1", "claude-haiku-5-5")
 
 
 def test_inbox0_llm_api_key_is_accepted(monkeypatch):

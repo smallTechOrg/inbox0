@@ -1,25 +1,20 @@
 """Application settings — every value comes from the environment / `.env`.
 
 Every setting is ``INBOX0_<NAME>`` (smallTech agent standard § Settings), except ``PORT`` and the LangSmith
-``LANGCHAIN_*`` vars, which keep their conventional names. The old ``AGENT_<NAME>`` names are still read as a
-fallback for one release (a set ``INBOX0_`` name always wins). Secrets live only in `.env` / Secret Manager;
+``LANGCHAIN_*`` vars, which keep their conventional names. Secrets live only in `.env` / Secret Manager;
 nothing here carries a real default for a credential.
 """
 
 import getpass
 import os
 from pathlib import Path
-from typing import Any
 from urllib.parse import quote, urlsplit
 
 from pydantic import AliasChoices, Field, model_validator
-from pydantic.fields import FieldInfo
-from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 #: The settings prefix (agent standard: ``<APP>_<NAME>``).
 ENV_PREFIX = "INBOX0_"
-#: The pre-standard prefix, read as a fallback for one release.
-LEGACY_PREFIX = "AGENT_"
 ENV_FILE = ".env"
 
 
@@ -35,47 +30,12 @@ def _dotenv_values(path: str = ENV_FILE) -> dict[str, str]:
 
 
 def env_setting(name: str, default: str = "") -> str:
-    """A setting read straight from the environment (or ``.env``): ``INBOX0_<name>``, else the legacy
-    ``AGENT_<name>``, else ``default``. For the few values read outside :class:`Settings`."""
-    file_values: dict[str, str] | None = None
-    for key in (ENV_PREFIX + name, LEGACY_PREFIX + name):
-        if key in os.environ:
-            return os.environ[key]
-        if file_values is None:
-            file_values = _dotenv_values()
-        if key in file_values:
-            return file_values[key]
-    return default
-
-
-class _LegacyPrefixSource(PydanticBaseSettingsSource):
-    """``AGENT_<FIELD>`` from the environment, then ``.env`` — below every ``INBOX0_`` source (one release).
-
-    Fields with an explicit ``validation_alias`` list their legacy names there instead.
-    """
-
-    def __init__(self, settings_cls: type[BaseSettings], env_file: Any = ENV_FILE) -> None:
-        super().__init__(settings_cls)
-        env = {k.upper(): v for k, v in os.environ.items()}
-        file_values: dict[str, str] = {}
-        files = env_file if isinstance(env_file, (list, tuple)) else ([env_file] if env_file else [])
-        for f in files:
-            file_values.update(_dotenv_values(str(f)))
-        self._values: dict[str, Any] = {}
-        for name, field in settings_cls.model_fields.items():
-            if field.validation_alias is not None:
-                continue
-            key = LEGACY_PREFIX + name.upper()
-            if key in env:
-                self._values[name] = env[key]
-            elif key in file_values:
-                self._values[name] = file_values[key]
-
-    def get_field_value(self, field: FieldInfo, field_name: str) -> tuple[Any, str, bool]:
-        return self._values.get(field_name), field_name, False
-
-    def __call__(self) -> dict[str, Any]:
-        return dict(self._values)
+    """A setting read straight from the environment (or ``.env``): ``INBOX0_<name>``, else ``default``.
+    For the few values read outside :class:`Settings`."""
+    key = ENV_PREFIX + name
+    if key in os.environ:
+        return os.environ[key]
+    return _dotenv_values().get(key, default)
 
 
 DEFAULT_LLM_BASE_URL = "https://api.router0.smalltech.in/v1"
@@ -126,19 +86,6 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    @classmethod
-    def settings_customise_sources(
-        cls,
-        settings_cls: type[BaseSettings],
-        init_settings: PydanticBaseSettingsSource,
-        env_settings: PydanticBaseSettingsSource,
-        dotenv_settings: PydanticBaseSettingsSource,
-        file_secret_settings: PydanticBaseSettingsSource,
-    ) -> tuple[PydanticBaseSettingsSource, ...]:
-        # INBOX0_ names (process env, then .env) win; the legacy AGENT_ names fill only what is left.
-        return (init_settings, env_settings, dotenv_settings, _LegacyPrefixSource(settings_cls, getattr(dotenv_settings, "env_file", ENV_FILE)),
-                file_secret_settings)
-
     # --- Database -------------------------------------------------------
     # Explicit URL wins (Postgres, or a `sqlite:///…` file if someone sets one).
     # Unset: composed from INBOX0_DB_* when INBOX0_DB_HOST is set (hosted: Cloud SQL,
@@ -154,25 +101,10 @@ class Settings(BaseSettings):
 
     # --- LLM: router0 only (spec/architecture.md § LLM (Phase 4 / P13 change)) ---
     # router0 is smallTech's OpenAI-compatible gateway; it does the provider
-    # failover. Empty here = "resolve from the legacy names, then the default"
-    # (see `_resolve_llm` below) so an existing `.env` keeps working unedited.
+    # failover. Empty here = the default (see `_resolve_llm` below).
     llm_base_url: str = Field(default="", validation_alias=AliasChoices("INBOX0_LLM_BASE_URL"))
     llm_api_key: str = Field(default="", validation_alias=AliasChoices("INBOX0_LLM_API_KEY"))
     llm_model: str = Field(default="", validation_alias=AliasChoices("INBOX0_LLM_MODEL"))
-    # Legacy names, read as fallbacks for one release (never written anywhere).
-    # Separate fields so an EMPTY earlier alias in `.env` cannot mask a set later one.
-    legacy_agent_llm_api_key: str = Field(default="", validation_alias=AliasChoices("AGENT_LLM_API_KEY"))
-    legacy_agent_llm_base_url: str = Field(default="", validation_alias=AliasChoices("AGENT_LLM_BASE_URL"))
-    legacy_agent_llm_model: str = Field(default="", validation_alias=AliasChoices("AGENT_LLM_MODEL"))
-    legacy_router0_api_key: str = Field(
-        default="", validation_alias=AliasChoices("AGENT_ROUTER0_API_KEY")
-    )
-    legacy_router0_base_url: str = Field(
-        default="", validation_alias=AliasChoices("AGENT_ROUTER0_BASE_URL")
-    )
-    legacy_router0_model: str = Field(
-        default="", validation_alias=AliasChoices("AGENT_ROUTER0_FALLBACK_MODEL")
-    )
 
     # --- LLM call behaviour ---------------------------------------------
     # Hard per-call timeout — a stalled provider is impossible by construction
@@ -194,8 +126,8 @@ class Settings(BaseSettings):
     # `require_secret_key()` below, which fails with a message a human can act on.
     secret_key: str = Field(default="")
     log_level: str = Field(default="INFO")
-    # `PORT` is conventionally unprefixed; `INBOX0_PORT` (legacy `AGENT_PORT`) also works.
-    port: int = Field(default=8001, validation_alias=AliasChoices("PORT", "INBOX0_PORT", "AGENT_PORT"))
+    # `PORT` is conventionally unprefixed; `INBOX0_PORT` also works.
+    port: int = Field(default=8001, validation_alias=AliasChoices("PORT", "INBOX0_PORT"))
     #: The deployed commit (short SHA), set by deploy/deploy.sh; shown by GET /health. "dev" when unset.
     version: str = Field(default="dev")
 
@@ -240,24 +172,10 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _resolve_llm(self) -> "Settings":
-        """New names win; legacy names fill only what the new ones left empty."""
-        self.llm_api_key = (
-            self.llm_api_key.strip()
-            or self.legacy_agent_llm_api_key.strip()
-            or self.legacy_router0_api_key.strip()
-        )
-        self.llm_base_url = (
-            self.llm_base_url.strip()
-            or self.legacy_agent_llm_base_url.strip()
-            or self.legacy_router0_base_url.strip()
-            or DEFAULT_LLM_BASE_URL
-        )
-        self.llm_model = (
-            self.llm_model.strip()
-            or self.legacy_agent_llm_model.strip()
-            or self.legacy_router0_model.strip()
-            or DEFAULT_LLM_MODEL
-        )
+        """Trim the LLM settings; unset base URL and model take the defaults."""
+        self.llm_api_key = self.llm_api_key.strip()
+        self.llm_base_url = self.llm_base_url.strip() or DEFAULT_LLM_BASE_URL
+        self.llm_model = self.llm_model.strip() or DEFAULT_LLM_MODEL
         self.mcp_token_zer0 = self.mcp_token_zer0.strip() or self.mcp_token.strip()
         self.version = self.version.strip() or "dev"
         return self
@@ -349,7 +267,6 @@ def get_runtime_settings() -> RuntimeSettings:
 # --- Required secrets ----------------------------------------------------
 
 SECRET_KEY_ENV_VAR = "INBOX0_SECRET_KEY"
-LEGACY_SECRET_KEY_ENV_VAR = "AGENT_SECRET_KEY"
 
 #: The one line a human sees when the app refuses to start. It names the variable,
 #: says where it goes, and gives the exact command that produces a value. It is a
@@ -390,7 +307,7 @@ def require_secret_key() -> str:
     """
     value = (get_settings().secret_key or "").strip()
     if not value:
-        value = (os.environ.get(SECRET_KEY_ENV_VAR, "") or os.environ.get(LEGACY_SECRET_KEY_ENV_VAR, "")).strip()
+        value = os.environ.get(SECRET_KEY_ENV_VAR, "").strip()
     if not value:
         raise FatalConfigError(MISSING_SECRET_KEY_MESSAGE)
     return value

@@ -75,33 +75,21 @@ class TestEnvOverrides:
         assert _settings(monkeypatch, INBOX0_PORT="9003").port == 9003
 
 
-class TestLegacyAgentPrefix:
-    """The pre-standard AGENT_ names are read for one release; a set INBOX0_ name always wins."""
+class TestOnlyInbox0Names:
+    """Only INBOX0_ names are read; the pre-standard AGENT_ names are ignored (SMA-188)."""
 
-    def test_legacy_names_fill_unset_settings(self, monkeypatch):
+    def test_old_agent_names_are_ignored(self, monkeypatch):
         s = _settings(monkeypatch, AGENT_ZER0_ISSUER="https://zer0.example", AGENT_LLM_MODEL="m-old",
                       AGENT_LLM_API_KEY="k-old", AGENT_GMAIL_READ_ONLY="true", AGENT_PORT="9100")
-        assert s.zer0_issuer == "https://zer0.example"
-        assert s.llm_model == "m-old" and s.llm_api_key == "k-old"
-        assert s.gmail_read_only is True and s.port == 9100
-
-    def test_new_names_win(self, monkeypatch):
-        s = _settings(monkeypatch, AGENT_ZER0_ISSUER="https://old", INBOX0_ZER0_ISSUER="https://new",
-                      AGENT_LLM_MODEL="old", INBOX0_LLM_MODEL="new")
-        assert s.zer0_issuer == "https://new" and s.llm_model == "new"
-
-    def test_legacy_names_in_env_file(self, monkeypatch, tmp_path):
-        _clean(monkeypatch)
-        env = tmp_path / ".env"
-        env.write_text("AGENT_PUBLIC_URL=http://legacy.example\nINBOX0_ZER0_CLIENT_ID=new-client\n")
-        s = Settings(_env_file=str(env))
-        assert s.public_url == "http://legacy.example" and s.zer0_client_id == "new-client"
+        assert s.zer0_issuer != "https://zer0.example"
+        assert s.llm_model != "m-old" and s.llm_api_key == ""
+        assert s.port != 9100
 
     def test_env_setting_helper(self, monkeypatch, tmp_path):
         _clean(monkeypatch)
         monkeypatch.chdir(tmp_path)
         monkeypatch.setenv("AGENT_LLM_MAX_RPM", "10")
-        assert env_setting("LLM_MAX_RPM") == "10"
+        assert env_setting("LLM_MAX_RPM") == ""
         monkeypatch.setenv("INBOX0_LLM_MAX_RPM", "20")
         assert env_setting("LLM_MAX_RPM") == "20"
         assert env_setting("NOPE", "d") == "d"
